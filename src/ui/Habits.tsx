@@ -50,7 +50,7 @@ function Editor({ habit, parentId, onClose }: { habit?: Habit; parentId?: string
   const [endDate, setEnd] = useState(habit?.endDate ?? '');
   const [active, setActiveFlag] = useState(habit ? isActive(habit) : true);
   const [links, setLinks] = useState<TaskLink[]>(habit?.links ?? []);
-  const [adv, setAdv] = useState(!!(habit && (habit.description || habit.categoryId || habit.min || habit.weight || habit.links?.length || habit.endDate || !isActive(habit))));
+  const [adv, setAdv] = useState(!!(habit && (habit.description || habit.categoryId || habit.min || habit.weight || habit.kLink || habit.links?.length || habit.endDate || !isActive(habit))));
   const [kId, setKId] = useState(habit?.kLink?.id ?? '');
   const [kAsk, setKAsk] = useState(habit?.kLink?.ask ?? false);
   const [newKids, setNewKids] = useState<Draft[]>([]);
@@ -146,13 +146,8 @@ function Editor({ habit, parentId, onClose }: { habit?: Habit; parentId?: string
             <Button variant="ghost" aria-label="تحريك للأعلى" disabled={!i} onClick={() => moveKid(i, -1)}><Icon name="up" /></Button>
             <Button variant="ghost" aria-label="تحريك للأسفل" disabled={i === kids.length - 1} onClick={() => moveKid(i, 1)}><Icon name="down" /></Button>
             <LinkButton variant="ghost" href={`#/habits?edit=${c.id}`}><Icon name="edit" /></LinkButton></li>)}</ul>}
-          <DraftEditor value={newKids} onChange={setNewKids} addLabel="مهمة داخلية" />
+          <DraftEditor khatmah value={newKids} onChange={setNewKids} addLabel="مهمة داخلية" />
         </fieldset>}
-        {type === 'check' && s.khatmahs.length > 0 && <div className="space-y-2">
-          <Field label="ربط بختمة" hint="تظهر مع العادة ورد اليوم وزر للذهاب إلى الختمة. ولا يمكن إتمام العادة وفي الختمة أوراد متأخرة.">
-            <select value={kId} onChange={(e: any) => setKId(e.target.value)}><option value="">بلا ربط</option>{s.khatmahs.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></Field>
-          {kId && <label className="flex items-center gap-2"><input type="checkbox" checked={kAsk} onChange={(e: any) => setKAsk(e.target.checked)} />سؤالي عن تغيير موضع القراءة عند الإتمام</label>}
-        </div>}
         <Field label="الجدول الزمني"><select value={kind} onChange={(e: any) => setKind(e.target.value)}>{KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
         {parent && <p className="text-sm text-muted">المهمة الداخلية تُجدول داخل جدول «{parent.name}».</p>}
         {kind === 'weekdays' && <div className="flex flex-wrap gap-2">{WEEKDAYS.map((d, i) => <Button key={d} variant={weekdays.includes(i) ? 'primary' : 'soft'} aria-pressed={weekdays.includes(i)} onClick={() => setWeekdays(flip(weekdays, i))}>{d}</Button>)}</div>}
@@ -166,6 +161,11 @@ function Editor({ habit, parentId, onClose }: { habit?: Habit; parentId?: string
         {kind === 'once' && <Field label="تاريخ المهمة"><input type="date" value={onceDate} onChange={(e: any) => setOnceDate(e.target.value)} /></Field>}
         <button type="button" className="text-sm font-bold text-brand underline" aria-expanded={adv} onClick={() => setAdv(!adv)}>{adv ? 'إخفاء الإعدادات المتقدمة' : 'إعدادات متقدمة'}</button>
         {adv && <div className="space-y-3 rounded-xl border border-line p-3">
+        {type === 'check' && s.khatmahs.length > 0 && <div className="space-y-2">
+          <Field label="ربط بختمة" hint="تظهر مع العادة ورد اليوم وزر للذهاب إلى الختمة. ولا يمكن إتمام العادة وفي الختمة أوراد متأخرة.">
+            <select value={kId} onChange={(e: any) => setKId(e.target.value)}><option value="">بلا ربط</option>{s.khatmahs.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></Field>
+          {kId && <label className="flex items-center gap-2"><input type="checkbox" checked={kAsk} onChange={(e: any) => setKAsk(e.target.checked)} />سؤالي عن تغيير موضع القراءة عند الإتمام</label>}
+        </div>}
         <Field label="الوصف (اختياري)"><textarea rows={2} value={description} onChange={(e: any) => setDescription(e.target.value)} /></Field>
         {!parent && <Field label="التصنيف (اختياري)"><div className="flex gap-2">
           <select value={categoryId} onChange={(e: any) => setCategoryId(e.target.value)}><option value="">بلا تصنيف</option>{s.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>

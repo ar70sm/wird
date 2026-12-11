@@ -12,16 +12,30 @@ const gregDM = (k: string) => { const g = gregorianParts(k); return { t: `${num(
 
 type Ev = { ms: number; name: PrayerName };
 const PL: PrayerName[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
-const RAKAT: Record<string, number> = { fajr: 2, dhuhr: 4, asr: 4, maghrib: 3, isha: 4 };
 type Seg = { from: number; to: number; label: string };
 
-/** رمز الصلاة: محراب بداخله عدد ركعاتها. يُضغط عليه لإظهار اسمه */
-function Mihrab({ x, y, name, past, current, picked, onPick }: { x: number; y: number; name: PrayerName; past: boolean; current: boolean; picked: boolean; onPick: () => void }) {
-  return <g role="button" tabIndex={0} aria-label={PRAYER_LABEL[name]} aria-pressed={picked} style={{ cursor: 'pointer' }} opacity={past && !current ? 0.55 : 1}
-    onClick={onPick} onKeyDown={(e: any) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onPick())}>
-    <circle cx={x} cy={y} r="15" fill="transparent" />
-    <path d={`M${x - 9} ${y + 10} V${y - 3} a9 9 0 0 1 18 0 V${y + 10} Z`} fill={picked || current ? 'var(--brand)' : 'var(--card)'} stroke="var(--brand)" strokeWidth={current ? 2.4 : 1.4} />
-    <text x={x} y={y + 6} fontSize="11" fontWeight="700" textAnchor="middle" fill={picked || current ? 'var(--on-brand, #fff)' : 'var(--brand)'}>{num(RAKAT[name]!)}</text>
+const SUN = '#f59e0b', MOON = '#cbd5e1';
+/** رمز الحالة الفلكية للصلاة: الفجر (شروق خافت ونجمة)، الظهر (شمس في كبد السماء)، العصر (شمس مائلة)، المغرب (شمس تغرب)، العشاء (هلال ونجمة) */
+function Sky({ name, x, y }: { name: PrayerName; x: number; y: number }) {
+  const rays = (cx: number, cy: number, r1: number, r2: number, from = 0, to = 360, step = 45) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => {
+    const a = ((from + i * step) * Math.PI) / 180; return <line key={i} x1={cx + r1 * Math.cos(a)} y1={cy + r1 * Math.sin(a)} x2={cx + r2 * Math.cos(a)} y2={cy + r2 * Math.sin(a)} stroke={SUN} strokeWidth="1.5" strokeLinecap="round" />; });
+  const hz = <line x1={x - 11} x2={x + 11} y1={y + 5} y2={y + 5} stroke="var(--muted)" strokeWidth="1.5" strokeLinecap="round" />;
+  switch (name) {
+    case 'fajr': return <g><path d={`M${x - 6} ${y + 5} a6 6 0 0 1 12 0`} fill={SUN} opacity=".55" />{rays(x, y + 5, 8, 11, 200, 340, 35)}{hz}<path d={`M${x + 8} ${y - 8} l1 2.4 2.4 1 -2.4 1 -1 2.4 -1 -2.4 -2.4 -1 2.4 -1z`} fill={MOON} /></g>;
+    case 'dhuhr': return <g><circle cx={x} cy={y} r="5" fill={SUN} />{rays(x, y, 7.5, 11)}</g>;
+    case 'asr': return <g><circle cx={x + 3} cy={y - 1} r="4.5" fill={SUN} />{rays(x + 3, y - 1, 6.8, 9.5, 0, 360, 45)}<path d={`M${x - 9} ${y + 8} l9 -3`} stroke="var(--muted)" strokeWidth="1.5" strokeLinecap="round" /></g>;
+    case 'maghrib': return <g><path d={`M${x - 7} ${y + 5} a7 7 0 0 1 14 0`} fill="#ea580c" />{rays(x, y + 5, 9, 11.5, 180, 360, 45)}{hz}<path d={`M${x - 7} ${y + 9} h14`} stroke="#ea580c" strokeWidth="1.3" strokeLinecap="round" opacity=".5" /></g>;
+    default: return <g><path d={`M${x + 4} ${y - 8} a9 9 0 1 0 5 11 a7 7 0 0 1 -5 -11z`} fill={MOON} /><path d={`M${x + 6} ${y - 1} l.9 2 2 .9 -2 .9 -.9 2 -.9 -2 -2 -.9 2 -.9z`} fill={SUN} /></g>;
+  }
+}
+/** رمز الصلاة. اسمها يظهر بمرور الفأرة (حاسوب) أو بالضغط (هاتف) */
+function Mihrab({ x, y, name, past, current, picked, onPick, onHover }: { x: number; y: number; name: PrayerName; past: boolean; current: boolean; picked: boolean; onPick: () => void; onHover: (on: boolean) => void }) {
+  return <g role="button" tabIndex={0} aria-label={PRAYER_LABEL[name]} aria-pressed={picked} style={{ cursor: 'pointer' }} opacity={past && !current ? 0.6 : 1}
+    onClick={onPick} onKeyDown={(e: any) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onPick())}
+    onPointerEnter={(e: any) => e.pointerType === 'mouse' && onHover(true)} onPointerLeave={(e: any) => e.pointerType === 'mouse' && onHover(false)} onFocus={() => onHover(true)} onBlur={() => onHover(false)}>
+    <title>{PRAYER_LABEL[name]}</title>
+    <circle cx={x} cy={y} r="15" fill={picked ? 'var(--soft)' : 'var(--card)'} stroke={current ? 'var(--brand)' : 'var(--line)'} strokeWidth={current ? 2.6 : 1.2} />
+    <Sky name={name} x={x} y={y} />
   </g>;
 }
 
@@ -31,15 +45,18 @@ function Mihrab({ x, y, name, past, current, picked, onPick }: { x: number; y: n
  */
 function DayGraphic({ start, end, events, now, primary, secondary }: { start: number; end: number; events: Ev[]; now: number; primary: string; secondary: Seg[] }) {
   const [pick, setPick] = useState<number | null>(null);
+  const [hov, setHov] = useState<number | null>(null);
   const X0 = 14, W = 332, span = end - start, xr = (ms: number) => X0 + W - Math.min(1, Math.max(0, (ms - start) / span)) * W;
   const cl = (x: number) => Math.min(X0 + W - 30, Math.max(X0 + 30, x));
   const axisY = 36, py = 62, sy = py + 32, hy = secondary.length ? sy + 28 : py + 32;
+  // تباعد الرموز المتقاربة (المغرب والعشاء) كي لا تتراكب
+  const sx: number[] = []; [...events.keys()].sort((a, b) => xr(events[b]!.ms) - xr(events[a]!.ms)).forEach((k, n, arr) => { const x = xr(events[k]!.ms), prev = n ? sx[arr[n - 1]!]! : Infinity; sx[k] = Math.min(x, prev - 32); });
   const nowOn = now >= start && now <= end;
   const cur = [...events].reverse().find(e => e.ms <= now);
-  return <svg viewBox={`0 0 360 ${hy + 24}`} className="w-full" role="group" aria-label="رسم اليوم وأوقات الصلوات" dir="ltr" style={{ fontFamily: 'inherit' }}>
+  return <svg viewBox={`-8 0 376 ${hy + 24}`} className="w-full" role="group" aria-label="رسم اليوم وأوقات الصلوات" dir="ltr" style={{ fontFamily: 'inherit' }}>
     <line x1={X0} x2={X0 + W} y1={axisY + 12} y2={axisY + 12} stroke="var(--line)" strokeWidth="1.2" />
-    {events.map((e, i) => <Mihrab key={i} x={xr(e.ms)} y={axisY} name={e.name} past={e.ms < now} current={cur === e} picked={pick === i} onPick={() => setPick(pick === i ? null : i)} />)}
-    {pick !== null && events[pick] && (() => { const x = cl(xr(events[pick]!.ms)), t = PRAYER_LABEL[events[pick]!.name]; return <g pointerEvents="none"><rect x={x - 26} y={2} width="52" height="16" rx="8" fill="var(--ink)" /><text x={x} y={13.5} fontSize="10" fontWeight="700" textAnchor="middle" fill="var(--card)">{t}</text></g>; })()}
+    {events.map((e, i) => <Mihrab key={i} x={sx[i]!} y={axisY} name={e.name} past={e.ms < now} current={cur === e} picked={pick === i} onPick={() => setPick(pick === i ? null : i)} onHover={on => setHov(on ? i : null)} />)}
+    {(hov ?? pick) !== null && events[(hov ?? pick)!] && (() => { const sh = (hov ?? pick)!, x = cl(xr(events[sh]!.ms)), t = PRAYER_LABEL[events[sh]!.name]; return <g pointerEvents="none"><rect x={x - 26} y={2} width="52" height="16" rx="8" fill="var(--ink)" /><text x={x} y={13.5} fontSize="10" fontWeight="700" textAnchor="middle" fill="var(--card)">{t}</text></g>; })()}
     <rect x={X0} y={py} width={W} height="26" rx="7" fill="var(--brand)" opacity=".2" stroke="var(--brand)" />
     <text x={X0 + W / 2} y={py + 17} fontSize="12" fontWeight="700" textAnchor="middle" fill="var(--ink)">{primary}</text>
     {secondary.map((g, i) => { const xa = xr(g.from), xb = xr(g.to), w = Math.abs(xa - xb);

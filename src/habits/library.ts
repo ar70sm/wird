@@ -2,6 +2,7 @@ import type { AthkarRef, Habit, HabitType, Schedule, TaskLink } from './types';
 
 export interface Draft {
   name: string; type: HabitType; description?: string; target?: number; min?: number; unit?: string; weight?: number;
+  minMode?: 'count' | 'percent'; kLink?: { id: string; ask: boolean };
   items?: string[]; athkar?: AthkarRef; schedule?: Schedule; children?: Draft[]; links?: Omit<TaskLink, 'id'>[];
 }
 /** خيار في القالب: كلمة، وتحتها مهام من أي نوع تُضاف عند اختياره */
@@ -105,6 +106,7 @@ const TYPES = ['check', 'count', 'quantity', 'checklist', 'athkar', 'group'];
 export function isDraft(d: any, depth = 0): d is Draft {
   return !!d && depth < 8 && isStr(d.name) && d.name.length < 300 && TYPES.includes(d.type) && (d.description === undefined || isStr(d.description))
     && (d.target === undefined || Number.isFinite(d.target)) && (d.min === undefined || Number.isFinite(d.min)) && (d.unit === undefined || isStr(d.unit))
+    && (d.minMode === undefined || d.minMode === 'count' || d.minMode === 'percent') && (d.kLink === undefined || (isStr(d.kLink?.id) && typeof d.kLink?.ask === 'boolean'))
     && (d.weight === undefined || Number.isFinite(d.weight)) && (d.items === undefined || (Array.isArray(d.items) && d.items.every(isStr)))
     && (d.athkar === undefined || (isStr(d.athkar?.source) && isStr(d.athkar?.collection)))
     && (d.schedule === undefined || (!!d.schedule && isStr(d.schedule.kind) && ['daily', 'weekdays', 'monthdays', 'interval', 'yearly', 'once', 'none'].includes(d.schedule.kind)))
@@ -135,7 +137,7 @@ export function instantiate(d: Draft, ctx: BuildCtx, parentId?: string, order?: 
   const type = d.type, numeric = type === 'count' || type === 'quantity', start = ctx.once ?? ctx.today;
   const h: Habit = {
     id, name: d.name, description: d.description ?? '', categoryId: parentId ? undefined : ctx.categoryId, type,
-    target: numeric ? d.target ?? 1 : 1, min: numeric ? d.min : undefined, unit: numeric ? d.unit ?? '' : '', weight: d.weight && d.weight !== 1 ? d.weight : undefined,
+    target: numeric ? d.target ?? 1 : 1, min: numeric || ((type === 'group' || type === 'checklist') && d.min) ? d.min : undefined, minMode: (type === 'group' || type === 'checklist') && d.min ? d.minMode ?? 'count' : undefined, kLink: type === 'check' ? d.kLink : undefined, unit: numeric ? d.unit ?? '' : '', weight: d.weight && d.weight !== 1 ? d.weight : undefined,
     items: (d.items ?? []).map(text => ({ id: ctx.uid(), text })), athkar: d.athkar, parentId, links: d.links?.length ? d.links.map(l => ({ ...l, id: ctx.uid() })) : undefined,
     templateKey: parentId ? undefined : ctx.templateKey, order,
     schedules: [{ from: start, schedule: ctx.once ? { kind: 'once', date: ctx.once } : d.schedule ?? { kind: 'daily' } }], pauses: [], startDate: start, createdAt: now, updatedAt: now,
