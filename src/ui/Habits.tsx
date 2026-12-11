@@ -6,10 +6,12 @@ import { describeSchedule, WEEKDAYS } from '../habits/describe';
 import type { AthkarRef, Cal, Habit, HabitType, Schedule, TaskLink } from '../habits/types';
 import { findCollection, sourcesOf } from '../athkar/sources';
 import { go } from './router';
-import { Button, Card, CatIcon, ConfirmButton, Empty, ErrorList, Field, Icon, LinkButton, Modal, Seg, Title } from './kit';
+import { Button, Card, CatIcon, ConfirmButton, Empty, ErrorList, Field, Icon, LinkButton, Modal, Seg, Tip, Title } from './kit';
 import { CategoryEditor, CategoryManager } from './Categories';
 import { Library } from './Library';
 import { LinksEditor } from './Links';
+import { DraftEditor, cleanDrafts } from './DraftEditor';
+import { instantiate, type Draft } from '../habits/library';
 import { TaskForm, TasksBundle } from './Tasks';
 
 export const TYPE_LABEL: Record<HabitType, string> = {
@@ -48,6 +50,10 @@ function Editor({ habit, parentId, onClose }: { habit?: Habit; parentId?: string
   const [endDate, setEnd] = useState(habit?.endDate ?? '');
   const [active, setActiveFlag] = useState(habit ? isActive(habit) : true);
   const [links, setLinks] = useState<TaskLink[]>(habit?.links ?? []);
+  const [adv, setAdv] = useState(!!(habit && (habit.description || habit.categoryId || habit.min || habit.weight || habit.links?.length || habit.endDate || !isActive(habit))));
+  const [kId, setKId] = useState(habit?.kLink?.id ?? '');
+  const [kAsk, setKAsk] = useState(habit?.kLink?.ask ?? false);
+  const [newKids, setNewKids] = useState<Draft[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [newCat, setNewCat] = useState(false);
   const flip = (list: number[], d: number) => (list.includes(d) ? list.filter(x => x !== d) : [...list, d].sort((a, b) => a - b));
@@ -89,6 +95,7 @@ function Editor({ habit, parentId, onClose }: { habit?: Habit; parentId?: string
     const base = {
       name: name.trim(), description: description.trim(), categoryId: parent ? undefined : categoryId || undefined, type, startDate: kind === 'once' && onceDate < startDate ? onceDate : startDate,
       endDate: endDate || undefined, updatedAt: now, target: numeric ? Number(target) : 1, min: (numeric || type === 'group' || type === 'checklist') && min.trim() ? Number(min) : undefined, minMode: (type === 'group' || type === 'checklist') && min.trim() ? minMode : undefined, weight: Number(weight) === 1 ? undefined : Number(weight), unit: numeric ? unit.trim() : '',
+      kLink: type === 'check' && kId ? { id: kId, ask: kAsk } : undefined,
       items: type === 'checklist' ? clean : [], athkar: type === 'athkar' ? ref : undefined, links: links.filter(l => l.value.trim()).length ? links.filter(l => l.value.trim()) : undefined,
     };
     let next: Habit = habit
@@ -96,8 +103,12 @@ function Editor({ habit, parentId, onClose }: { habit?: Habit; parentId?: string
       : { id: uid(), ...base, parentId: parent?.id, schedules: [{ from: base.startDate, schedule }], pauses: [], createdAt: now };
     if (active !== isActive(next))
       next = { ...next, pauses: active ? next.pauses.map(p => (p.to ? p : { ...p, to: today })) : [...next.pauses, { from: today }] };
-    await saveHabit(next);
-    if (!habit && type === 'group') go(`/habits?edit=${next.id}`); else onClose();
+    const extra = type === 'group' ? cleanDrafts(newKids) : [];
+    if (extra.length) {
+      const inst = instantiate({ name: '_', type: 'group', children: extra }, { today, uid }).slice(1), ids = new Set(inst.map(x => x.id));
+      const roots = inst.filter(x => !ids.has(x.parentId ?? '')).map((x, i) => ({ ...x, parentId: next.id, order: kids.length + i })), rest = inst.filter(x => ids.has(x.parentId ?? ''));
+      await saveHabits([...roots, ...rest, next]); onClose();
+    } else { await saveHabit(next); if (!habit && type === 'group') go(`/habits?edit=${next.id}`); else onClose(); }
   }
   const months = (yCal === 'hijri' ? HIJRI_MONTHS : GREGORIAN_MONTHS);
   const shownSources = sources.map(src => ({ ...src, names: Object.keys(src.collection).filter(n => !filter.trim() || n.includes(filter.trim())) })).filter(x => x.names.length);
@@ -105,31 +116,16 @@ function Editor({ habit, parentId, onClose }: { habit?: Habit; parentId?: string
     <Modal wide title={habit ? 'تعديل العادة' : parent ? `مهمة داخلية في «${parent.name}»` : 'عادة أو ورد جديد'} onClose={onClose}>
       <form className="space-y-3" onSubmit={submit} noValidate>
         <Field label="الاسم"><input value={name} onChange={(e: any) => setName(e.target.value)} required /></Field>
-        <Field label="الوصف (اختياري)"><textarea rows={2} value={description} onChange={(e: any) => setDescription(e.target.value)} /></Field>
-        {!parent && <Field label="التصنيف (اختياري)"><div className="flex gap-2">
-          <select value={categoryId} onChange={(e: any) => setCategoryId(e.target.value)}><option value="">بلا تصنيف</option>{s.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-          <Button variant="soft" onClick={() => setNewCat(true)} aria-label="تصنيف جديد"><Icon name="plus" /></Button></div></Field>}
         <Field label={habit ? 'نوع المتابعة (ثابت بعد الإنشاء حفاظًا على السجل)' : 'نوع المتابعة'}>
           <select value={type} disabled={!!habit} onChange={(e: any) => setType(e.target.value)}>
             {(habit?.type === 'quran' ? (['quran'] as HabitType[]) : CREATABLE).map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
           </select>
         </Field>
-        <Field label={parent ? `معامل المهمة داخل «${parent.name}» (الافتراضي 1)` : 'معامل المهمة في نسبة إنجاز اليوم (الافتراضي 1)'}><input type="number" min="0.1" step="any" inputMode="decimal" value={weight} onChange={(e: any) => setWeight(e.target.value)} /></Field>
-        <p className="-mt-2 text-sm text-muted">{parent ? 'يؤثر المعامل في نسبة إنجاز المهمة الأم: مهمة بمعامل 3 وأخرى بمعامل 1، فإن أُنجزت الأولى فقط فالنسبة 75%.' : 'يؤثر المعامل في نسبة إنجازك اليومية على الرئيسية: الأكبر معامله يُحسب أثقل.'}</p>
         {!habit && <p className="text-sm text-muted">للورد القرآني أنشئ ختمة من <a className="underline" href="#/quran">قسم القرآن</a>.</p>}
-        {(type === 'count' || type === 'quantity') && <div className="grid grid-cols-3 gap-2">
+        {(type === 'count' || type === 'quantity') && <div className="grid grid-cols-2 gap-2">
           <Field label="الهدف"><input type="number" min="0" step={type === 'count' ? 1 : 'any'} inputMode="decimal" value={target} onChange={(e: any) => setTarget(e.target.value)} /></Field>
-          <Field label="الحد الأدنى (اختياري)"><input type="number" min="0" step={type === 'count' ? 1 : 'any'} inputMode="decimal" value={min} onChange={(e: any) => setMin(e.target.value)} /></Field>
           <Field label="الوحدة"><input value={unit} placeholder={type === 'count' ? 'مرة' : 'دقيقة، صفحة…'} onChange={(e: any) => setUnit(e.target.value)} /></Field>
-          <p className="col-span-3 text-sm text-muted">عند بلوغ الحد الأدنى تُعدّ المهمة منجزة ويبقى شريطها ناقصًا حتى الهدف؛ وما بين الصفر والحد الأدنى يُسجَّل بعلامة مميزة. دون حد أدنى يُعتمد الهدف وحده.</p>
         </div>}
-        {(type === 'group' || type === 'checklist') && <fieldset className="space-y-2 rounded-xl border border-line p-3"><legend className="px-1 text-sm text-muted">الحد الأدنى للإنجاز (اختياري)</legend>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="يُحتسب بـ"><select value={minMode} onChange={(e: any) => setMinMode(e.target.value)}>
-              <option value="count">{type === 'group' ? 'عدد المهام المنجزة (مهمتان من ثلاث مثلًا)' : 'عدد العناصر المنجزة'}</option>
-              <option value="percent">{type === 'group' ? 'نسبة الإنجاز (تتأثر بمعامل كل مهمة)' : 'نسبة الإنجاز'}</option></select></Field>
-            <Field label={minMode === 'percent' ? 'النسبة %' : 'العدد'}><input type="number" min="1" step="1" inputMode="numeric" value={min} onChange={(e: any) => setMin(e.target.value)} /></Field></div>
-          <p className="text-sm text-muted">عند بلوغ الحد الأدنى تُعدّ المهمة منجزة مع الإشارة إلى أنها غير مكتملة. اتركه فارغًا ليلزم إنجاز الكل.</p></fieldset>}
         {type === 'checklist' && <fieldset className="space-y-2"><legend className="text-sm text-muted">العناصر</legend>
           {items.map((it, i) => <div key={it.id} className="flex gap-2">
             <input aria-label={`العنصر ${i + 1}`} value={it.text} onChange={(e: any) => setItems(items.map(x => (x.id === it.id ? { ...x, text: e.target.value } : x)))} />
@@ -144,15 +140,19 @@ function Editor({ habit, parentId, onClose }: { habit?: Habit; parentId?: string
             {shownSources.map(src => <div key={src.id}><p className="text-xs text-muted">{src.title}</p>
               {src.names.map(n => <label key={n} className="flex items-center gap-2 py-1"><input type="radio" name="coll" checked={ref?.source === src.id && ref.collection === n} onChange={() => { setRef({ source: src.id, collection: n }); if (!name.trim()) setName(n); }} />{n}</label>)}</div>)}
           </div></fieldset>}
-        {type === 'group' && (habit ? <fieldset className="space-y-2 rounded-xl border border-line p-3"><legend className="px-1 text-sm text-muted">المهام الداخلية ({kids.length})</legend>
-          <p className="text-sm text-muted">تُنجز المهمة حين تُنجز مهامها الداخلية المستحقة في اليوم، ويمكن أن تحوي مهامًا من أي نوع بما فيها مجموعات أخرى.</p>
-          <ul className="space-y-2">{kids.map((c, i) => <li key={c.id} className="flex items-center gap-2 rounded-lg bg-soft p-2"><span className="min-w-0 flex-1"><b>{c.name}</b><span className="block text-xs text-muted">{TYPE_LABEL[c.type]}{c.weight && c.weight !== 1 ? ` · معامل ${c.weight}` : ''} · {describeSchedule(scheduleOn(c, today).schedule)}</span></span>
+        {type === 'group' && <fieldset className="space-y-2 rounded-xl border border-line p-3"><legend className="flex items-center gap-1 px-1 text-sm text-muted">المهام الداخلية ({kids.length + newKids.length})
+          <Tip>تُنجز المهمة حين تُنجز مهامها الداخلية المستحقة في اليوم، ويمكن أن تحوي مهامًا من أي نوع بما فيها مجموعات أخرى. تُحفظ المهام الجديدة مع المهمة نفسها.</Tip></legend>
+          {habit && kids.length > 0 && <ul className="space-y-2">{kids.map((c, i) => <li key={c.id} className="flex items-center gap-2 rounded-lg bg-soft p-2"><span className="min-w-0 flex-1"><b>{c.name}</b><span className="block text-xs text-muted">{TYPE_LABEL[c.type]}{c.weight && c.weight !== 1 ? ` · معامل ${c.weight}` : ''} · {describeSchedule(scheduleOn(c, today).schedule)}</span></span>
             <Button variant="ghost" aria-label="تحريك للأعلى" disabled={!i} onClick={() => moveKid(i, -1)}><Icon name="up" /></Button>
             <Button variant="ghost" aria-label="تحريك للأسفل" disabled={i === kids.length - 1} onClick={() => moveKid(i, 1)}><Icon name="down" /></Button>
-            <LinkButton variant="ghost" href={`#/habits?edit=${c.id}`}><Icon name="edit" /></LinkButton></li>)}</ul>
-          <LinkButton variant="soft" href={`#/habits?edit=new&parent=${habit.id}`}><Icon name="plus" />مهمة داخلية</LinkButton>
-        </fieldset> : <p className="text-sm text-muted">احفظ المهمة أولًا ثم أضف مهامها الداخلية.</p>)}
-        <LinksEditor links={links} onChange={setLinks} />
+            <LinkButton variant="ghost" href={`#/habits?edit=${c.id}`}><Icon name="edit" /></LinkButton></li>)}</ul>}
+          <DraftEditor value={newKids} onChange={setNewKids} addLabel="مهمة داخلية" />
+        </fieldset>}
+        {type === 'check' && s.khatmahs.length > 0 && <div className="space-y-2">
+          <Field label="ربط بختمة" hint="تظهر مع العادة ورد اليوم وزر للذهاب إلى الختمة. ولا يمكن إتمام العادة وفي الختمة أوراد متأخرة.">
+            <select value={kId} onChange={(e: any) => setKId(e.target.value)}><option value="">بلا ربط</option>{s.khatmahs.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></Field>
+          {kId && <label className="flex items-center gap-2"><input type="checkbox" checked={kAsk} onChange={(e: any) => setKAsk(e.target.checked)} />سؤالي عن تغيير موضع القراءة عند الإتمام</label>}
+        </div>}
         <Field label="الجدول الزمني"><select value={kind} onChange={(e: any) => setKind(e.target.value)}>{KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
         {parent && <p className="text-sm text-muted">المهمة الداخلية تُجدول داخل جدول «{parent.name}».</p>}
         {kind === 'weekdays' && <div className="flex flex-wrap gap-2">{WEEKDAYS.map((d, i) => <Button key={d} variant={weekdays.includes(i) ? 'primary' : 'soft'} aria-pressed={weekdays.includes(i)} onClick={() => setWeekdays(flip(weekdays, i))}>{d}</Button>)}</div>}
@@ -164,11 +164,30 @@ function Editor({ habit, parentId, onClose }: { habit?: Habit; parentId?: string
             <Field label="اليوم"><input type="number" min="1" max={yCal === 'hijri' ? 30 : 31} value={yDay} onChange={(e: any) => setYDay(Number(e.target.value))} /></Field></div>
           {yCal === 'hijri' && <p className="text-sm text-muted">التاريخ الهجري وفق تقويم أم القرى، وقد يختلف يومًا عن رؤية الهلال.</p>}</div>}
         {kind === 'once' && <Field label="تاريخ المهمة"><input type="date" value={onceDate} onChange={(e: any) => setOnceDate(e.target.value)} /></Field>}
+        <button type="button" className="text-sm font-bold text-brand underline" aria-expanded={adv} onClick={() => setAdv(!adv)}>{adv ? 'إخفاء الإعدادات المتقدمة' : 'إعدادات متقدمة'}</button>
+        {adv && <div className="space-y-3 rounded-xl border border-line p-3">
+        <Field label="الوصف (اختياري)"><textarea rows={2} value={description} onChange={(e: any) => setDescription(e.target.value)} /></Field>
+        {!parent && <Field label="التصنيف (اختياري)"><div className="flex gap-2">
+          <select value={categoryId} onChange={(e: any) => setCategoryId(e.target.value)}><option value="">بلا تصنيف</option>{s.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <Button variant="soft" onClick={() => setNewCat(true)} aria-label="تصنيف جديد"><Icon name="plus" /></Button></div></Field>}
+        <Field label={parent ? `معامل المهمة داخل «${parent.name}» (الافتراضي 1)` : 'معامل المهمة في نسبة إنجاز اليوم (الافتراضي 1)'}><input type="number" min="0.1" step="any" inputMode="decimal" value={weight} onChange={(e: any) => setWeight(e.target.value)} /></Field>
+        <p className="-mt-2 text-sm text-muted">{parent ? 'يؤثر المعامل في نسبة إنجاز المهمة الأم: مهمة بمعامل 3 وأخرى بمعامل 1، فإن أُنجزت الأولى فقط فالنسبة 75%.' : 'يؤثر المعامل في نسبة إنجازك اليومية على الرئيسية: الأكبر معامله يُحسب أثقل.'}</p>
+        {(type === 'count' || type === 'quantity') && <><Field label="الحد الأدنى (اختياري)"><input type="number" min="0" step={type === 'count' ? 1 : 'any'} inputMode="decimal" value={min} onChange={(e: any) => setMin(e.target.value)} /></Field>
+          <p className="text-sm text-muted">عند بلوغ الحد الأدنى تُعدّ المهمة منجزة ويبقى شريطها ناقصًا حتى الهدف.</p></>}
+        {(type === 'group' || type === 'checklist') && <fieldset className="space-y-2 rounded-xl border border-line p-3"><legend className="px-1 text-sm text-muted">الحد الأدنى للإنجاز (اختياري)</legend>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="يُحتسب بـ"><select value={minMode} onChange={(e: any) => setMinMode(e.target.value)}>
+              <option value="count">{type === 'group' ? 'عدد المهام المنجزة (مهمتان من ثلاث مثلًا)' : 'عدد العناصر المنجزة'}</option>
+              <option value="percent">{type === 'group' ? 'نسبة الإنجاز (تتأثر بمعامل كل مهمة)' : 'نسبة الإنجاز'}</option></select></Field>
+            <Field label={minMode === 'percent' ? 'النسبة %' : 'العدد'}><input type="number" min="1" step="1" inputMode="numeric" value={min} onChange={(e: any) => setMin(e.target.value)} /></Field></div>
+          <p className="text-sm text-muted">عند بلوغ الحد الأدنى تُعدّ المهمة منجزة مع الإشارة إلى أنها غير مكتملة. اتركه فارغًا ليلزم إنجاز الكل.</p></fieldset>}
+        <LinksEditor links={links} onChange={setLinks} />
         <div className="grid grid-cols-2 gap-2">
           <Field label="تاريخ البداية"><input type="date" value={startDate} onChange={(e: any) => setStart(e.target.value)} /></Field>
           <Field label="تاريخ النهاية (اختياري)"><div className="flex gap-1"><input type="date" value={endDate} onChange={(e: any) => setEnd(e.target.value)} />{endDate && <Button variant="ghost" aria-label="مسح تاريخ النهاية" onClick={() => setEnd('')}><Icon name="x" /></Button>}</div></Field>
         </div>
         <label className="flex items-center gap-2"><input type="checkbox" checked={active} onChange={(e: any) => setActiveFlag(e.target.checked)} />مفعّلة</label>
+        </div>}
         <ErrorList errors={errors} />
         <div className="flex justify-end gap-2"><Button variant="soft" onClick={onClose}>إلغاء</Button><Button type="submit">حفظ</Button></div>
       </form>
@@ -184,14 +203,12 @@ export function Habits({ editing, parent, lib }: { editing: string | null; paren
   const [cats, setCats] = useState(false);
   const habit = s.habits.find(h => h.id === editing);
   const list = s.habits.filter(h => !h.parentId && !isTask(h)).sort(byOrder);
-  const tplId = editing?.startsWith('tpl:') ? editing.slice(4) : editing?.startsWith('use:') ? editing.slice(4) : null;
-  const tpl = tplId ? s.settings.taskTemplates.find(t => t.id === tplId) : undefined;
   const unlinked = s.khatmahs.filter(k => !s.habits.some(h => h.khatmahId === k.id));
   const close = () => go(habit?.parentId ?? parent ? `/habits?edit=${habit?.parentId ?? parent}` : '/habits');
   return <>
     <Title action={<div className="flex flex-wrap gap-2"><LinkButton href="#/habits?edit=new"><Icon name="plus" />عادة</LinkButton><LinkButton variant="soft" href="#/habits?edit=newtask"><Icon name="plus" />مهمة</LinkButton><Button variant="soft" onClick={() => setLibOpen(true)}><Icon name="grid" />المكتبة</Button><Button variant="soft" onClick={() => setCats(true)}><Icon name="tag" />التصنيفات</Button></div>}>العادات والأوراد</Title>
-    <TasksBundle />
-    {!list.length && <Empty title="لا توجد عادات بعد"><div className="flex flex-wrap justify-center gap-2"><LinkButton href="#/habits?edit=new">أضف أول عادة</LinkButton><Button variant="soft" onClick={() => setLibOpen(true)}>من المهام الجاهزة</Button></div></Empty>}
+    <TasksBundle onLibrary={() => setLibOpen(true)} />
+    {!list.length && <Empty title="لا توجد عادات بعد"><div className="flex flex-wrap justify-center gap-2"><LinkButton href="#/habits?edit=new">أضف أول عادة</LinkButton><Button variant="soft" onClick={() => setLibOpen(true)}>من القوالب الجاهزة</Button></div></Empty>}
     {unlinked.length > 0 && <p className="text-sm text-muted">لديك ختمات غير ظاهرة في الرئيسية؛ يمكنك ربطها من صفحة الختمة.</p>}
     <ul className="space-y-3">{list.map(h => {
       const cat = s.categories.find(c => c.id === h.categoryId), n = descendants(h.id, s.habits).length;
@@ -208,8 +225,6 @@ export function Habits({ editing, parent, lib }: { editing: string | null; paren
     })}</ul>
     {(editing === 'new' || (habit && !isTask(habit))) && <Editor key={editing} habit={habit} parentId={parent ?? undefined} onClose={close} />}
     {(editing === 'newtask' || (habit && isTask(habit))) && <TaskForm key={editing} habit={habit} onClose={() => go('/habits')} />}
-    {editing?.startsWith('tpl:') && (tpl || tplId === 'new') && <TaskForm key={editing} template={tpl ?? 'new'} onClose={() => go('/habits')} />}
-    {editing?.startsWith('use:') && tpl && <TaskForm key={editing} prefill={tpl} onClose={() => go('/habits')} />}
     {libOpen && <Library onClose={() => { setLibOpen(false); if (lib) go('/habits'); }} />}
     {cats && <CategoryManager onClose={() => setCats(false)} />}
   </>;

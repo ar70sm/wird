@@ -52,12 +52,14 @@ function useGestures(onSelect: (g: number) => void, onMenu: (g: number) => void)
 type Marks = { quarter?: string; sajda?: { text: string; disputed: boolean; name: string } };
 const NOTE_FONT = '"Noto Naskh Arabic", "Segoe UI", system-ui, sans-serif';
 /** حاوية بها عمود هامش جانبي: تُوضع الملاحظات بجوار السطر لا داخله */
-const MARGIN_W = '4.6rem';
-const marginBox = (on: boolean) => on ? { position: 'relative' as const, paddingLeft: MARGIN_W } : { position: 'relative' as const };
-/** ملاحظة هامشية تلتصق بالسطر الذي تقع عنده؛ تُثبّت عند حافة الحاوية */
-const MarginNote = ({ m }: { m: Marks }) => <span aria-hidden={false} className="pointer-events-none" style={{ position: 'absolute', left: 0, width: MARGIN_W, fontFamily: NOTE_FONT, fontSize: 11, lineHeight: 1.35, textAlign: 'center', direction: 'rtl' }}>
-  {m.quarter && <span className="mb-1 block rounded-lg border border-line bg-soft px-1 py-0.5 font-bold text-brand">{m.quarter}</span>}
-  {m.sajda && <span className="block rounded-lg border border-line bg-soft px-1 py-0.5" style={{ color: m.sajda.disputed ? 'var(--partial)' : 'var(--brand)' }}>۩ {m.sajda.name}<br /><span className="text-muted">{m.sajda.text}</span></span>}
+const MARGIN_W = '3.9rem';
+/** الهامش خارج إطار صفحة النص: يُزاح بمقدار حشوة الإطار وحدّه وفاصل صغير */
+const OUT = `calc(-1rem - 2px - .4rem - ${MARGIN_W})`;
+const SYM = { fontFamily: 'inherit', fontSize: 17, lineHeight: 1.2 } as const;
+/** ملاحظة هامشية تلتصق بالسطر الذي تقع عنده، وتقع خارج الإطار الذي فيه نص القرآن */
+const MarginNote = ({ m }: { m: Marks }) => <span className="pointer-events-none" style={{ position: 'absolute', left: OUT, width: MARGIN_W, fontFamily: NOTE_FONT, fontSize: 10.5, lineHeight: 1.3, textAlign: 'center', direction: 'rtl' }}>
+  {m.quarter && <span className="mb-1 block font-bold text-brand"><span className="quran block" style={SYM}>۞</span>{m.quarter}</span>}
+  {m.sajda && <span className="block" style={{ color: m.sajda.disputed ? 'var(--partial)' : 'var(--brand)' }}><span className="quran block" style={SYM}>۩</span>سجدة {m.sajda.name}<br /><span className="text-muted">{m.sajda.text}</span></span>}
 </span>;
 /** مرساة بلا حجم داخل السطر ذاته */
 const NoteAnchor = ({ m }: { m: Marks }) => (m.quarter || m.sajda) ? <span style={{ display: 'inline-block', width: 0, height: 0, overflow: 'visible' }}><MarginNote m={m} /></span> : null;
@@ -74,7 +76,7 @@ function LineView({ ayahs, layout, cls, g, header, marks, fx, sideOn }: { ayahs:
   }
   return <div className="mushaf">{[...rows.entries()].sort((x, y) => x[0] - y[0]).map(([line, ws]) => <div key={line}>
     {ws.filter(w => w.start).map(w => <div key={w.a.global}>{header(w.a)}</div>)}
-    <p className="quran mushaf-line" style={marginBox(sideOn)}>{ws.map(w => ({ w, m: marks(w.a.global) })).filter(x => (x.w.first && x.m.quarter) || (x.w.last && x.m.sajda)).map(({ w, m }) => <NoteAnchor key={`n${w.a.global}${w.first ? 'f' : 'l'}`} m={{ quarter: w.first ? m.quarter : undefined, sajda: w.last ? m.sajda : undefined }} />)}{ws.map((w, i) => <span key={i} id={w.last ? `a${w.a.global}` : undefined} className={`ayah ${cls(w.a)}`} {...g(w.a.global)}>{fx(w.text)}{w.last && <AyahNo n={w.a.number} />}</span>)}</p>
+    <p className="quran mushaf-line" style={{ position: 'relative' }}>{ws.map(w => ({ w, m: marks(w.a.global) })).filter(x => (x.w.first && x.m.quarter) || (x.w.last && x.m.sajda)).map(({ w, m }) => <NoteAnchor key={`n${w.a.global}${w.first ? 'f' : 'l'}`} m={{ quarter: w.first ? m.quarter : undefined, sajda: w.last ? m.sajda : undefined }} />)}{ws.map((w, i) => <span key={i} id={w.last ? `a${w.a.global}` : undefined} className={`ayah ${cls(w.a)}`} {...g(w.a.global)}>{fx(w.text)}{w.last && <AyahNo n={w.a.number} />}</span>)}</p>
   </div>)}</div>;
 }
 
@@ -124,7 +126,7 @@ export function Reader({ ds, khatmahId, ayah, page: wanted, wird }: Props) {
   const ayahs = ds.ayahs.slice(first - 1, shownLast);
   const info = cfg.sideBox ? rangeInfo(ds, first, shownLast) : null;
   const marksMap = new Map<number, Marks>();
-  info?.quarters.forEach(q => marksMap.set(q.global, { ...marksMap.get(q.global), quarter: `${q.part === 1 ? '۞ ' : ''}${PART_NAMES[q.part]} ${q.hizb} · الجزء ${q.juz}` }));
+  info?.quarters.forEach(q => marksMap.set(q.global, { ...marksMap.get(q.global), quarter: `${PART_NAMES[q.part]} ${q.hizb} · الجزء ${q.juz}` }));
   info?.sajdas.forEach(x => marksMap.set(x.global, { ...marksMap.get(x.global), sajda: { text: x.text, disputed: x.disputed, name: `${ds.surahs[x.surah - 1]!.name} ${x.ayah}` } }));
   const fx = (t: string) => fontFix(t, !s.fontName);
   const marks = (n: number): Marks => marksMap.get(n) ?? {};
@@ -147,7 +149,7 @@ export function Reader({ ds, khatmahId, ayah, page: wanted, wird }: Props) {
   };
   const textBlock = (list: Ayah[]) => list.reduce<Ayah[][]>((gr, a) => { if (!gr.length || a.number === 1) gr.push([]); gr[gr.length - 1]!.push(a); return gr; }, []).map(grp => <div key={grp[0]!.global}>
     {grp[0]!.number === 1 && header(grp[0]!)}
-    <p className="quran text-justify" style={{ fontSize: cfg.fontSize, ...marginBox(sideOn) }}>{grp.map(a => <span key={a.global}>
+    <p className="quran text-justify" style={{ fontSize: cfg.fontSize, position: 'relative' }}>{grp.map(a => <span key={a.global}>
       {shownWird?.start === a.global && <mark className="mx-1 rounded bg-brand px-2 text-xs text-on-brand">بداية الورد</mark>}
       {hasMarks(marks(a.global)) && <NoteAnchor m={marks(a.global)} />}
       <span id={`a${a.global}`} aria-pressed={a.global === selected} className={`ayah ${cls(a)}`} {...g(a.global)}>{fx(splitWords(a.text).slice(a.basmala).join(' '))}<AyahNo n={a.number} /></span>
@@ -190,7 +192,7 @@ export function Reader({ ds, khatmahId, ayah, page: wanted, wird }: Props) {
       </div>
     </Card>}
     <div className="md:flex md:items-start md:gap-4">
-      <article className="min-w-0 flex-1 rounded-2xl border border-line bg-card p-4" aria-label={`صفحة ${a0.page}`}>
+      <article className="min-w-0 flex-1 rounded-2xl border border-line bg-card p-4" style={sideOn ? { marginLeft: `calc(${MARGIN_W} + .4rem)`, overflow: 'visible' } : undefined} aria-label={`صفحة ${a0.page}`}>
         {blocks.map((b, bi) => <section key={`${b.page}-${bi}`}>
           {blocks.length > 1 && <div role="separator" aria-label={`صفحة ${b.page}`} className="my-3 flex items-center gap-2 text-xs text-muted"><span className="h-px flex-1 bg-line" />صفحة {b.page}<span className="h-px flex-1 bg-line" /></div>}
           {layoutOn && s.layout!.goodPages.includes(b.page) ? <LineView ayahs={b.list} layout={s.layout!} cls={cls} g={g} header={header} marks={marks} fx={fx} sideOn={sideOn} /> : textBlock(b.list)}

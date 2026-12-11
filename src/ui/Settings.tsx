@@ -4,13 +4,14 @@ import { parseBackup, serialize, type Parsed } from '../backup/backup';
 import { parsePack, countDhikr, PackError } from '../athkar/data';
 import { toKey, todayKey } from '../habits/dates';
 import { sunsetMs } from '../time/sun';
-import { Button, Card, ConfirmButton, ErrorList, Field, Icon, Seg } from './kit';
+import { Button, Card, ConfirmButton, ErrorList, Field, Icon, Seg, Tip } from './kit';
+import { graphicAvailable } from './Times';
 import { Title } from './kit';
 import { DataImport, QuranExtras } from './DataSetup';
 import { AthkarOptions } from './AthkarViewer';
 import { PALETTES, resolvePalette } from './theme';
 import { METHODS } from '../time/prayer';
-import type { ColorKey } from '../storage/repo';
+import { DEFAULT_SETTINGS, type ColorKey } from '../storage/repo';
 import { useInstall } from './install';
 
 function download() {
@@ -52,91 +53,98 @@ function Appearance() {
       </div></fieldset>
   </Section>;
 }
+const Row = ({ label, hint, children }: { label: string; hint?: any; children: any }) =>
+  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"><span className="flex items-center gap-1.5">{label}{hint && <Tip>{hint}</Tip>}</span><span className="min-w-0">{children}</span></div>;
+const CheckT = ({ checked, onChange, hint, children }: { checked: boolean; onChange: (v: boolean) => void; hint?: any; children: any }) =>
+  <div className="flex items-center justify-between gap-2"><Check checked={checked} onChange={onChange}>{children}</Check>{hint && <Tip end>{hint}</Tip>}</div>;
+
 function PrayerSettings() {
   const { settings: c } = useStore();
   const p = c.prayer, set = (v: Partial<typeof p>) => saveSettings({ prayer: { ...p, ...v } });
-  const maghrib = c.dayStart === 'maghrib' && c.calendar === 'hijri';
-  return <Section title="مواقيت الصلاة">
-    <Check checked={p.show} onChange={v => set({ show: v })}>عرض مواقيت الصلاة في الصفحة الرئيسية مع الوقت المتبقي على الصلاة الحالية</Check>
-    {!c.location && <p className="text-sm text-[var(--partial)]">يلزم تحديد الموقع (المدينة) في قسم التقويم أعلاه ليتم حساب المواقيت.</p>}
-    {p.show && <>
-      <Field label="طريقة الحساب"><select value={p.method} onChange={(e: any) => set({ method: e.target.value })}>{Object.entries(METHODS).map(([id, m]) => <option key={id} value={id}>{m.name}</option>)}</select></Field>
-      <Check checked={p.hanafi} onChange={v => set({ hanafi: v })}>العصر على المذهب الحنفي (ظل مثلين)</Check>
+  const gOk = graphicAvailable(c);
+  return <Section title="مواقيت الصلاة والرسم اليومي">
+    <CheckT checked={p.show} onChange={v => set({ show: v })} hint="تظهر الصلوات في مربعات مع الوقت المتبقي على الصلاة الحالية. الحساب فلكي يعمل دون إنترنت والدقة نحو دقيقة إلى دقيقتين؛ تحقق من التقويم المحلي المعتمد في بلدك.">عرض الصلوات في الرئيسية</CheckT>
+    {p.show && <Row label="موضع المربعات"><Seg label="موضع المربعات" value={p.pos} onChange={v => set({ pos: v })} options={[['above', 'فوق الرسم'], ['below', 'تحته']]} /></Row>}
+    {gOk
+      ? <CheckT checked={p.graphic} onChange={v => set({ graphic: v })} hint={<>رسم يبيّن علاقة اليوم الهجري بالميلادي. الأساس فيه هو التاريخ الذي اخترته للتطبيق. اليوم الهجري يبدأ عند المغرب وينتهي عند المغرب التالي فيمتد بين يومين ميلاديين، أما الميلادي فيبدأ عند منتصف الليل. توزَّع الصلوات على الرسم حسب وقتها، وتضغط على رمز الصلاة لمعرفة اسمها. تُكتب السنة الهجرية والميلادية مرة واحدة إن تكررت.</>}>إظهار رسم علاقة اليوم الهجري بالميلادي</CheckT>
+      : <p className="flex items-center gap-2 text-muted">الرسم اليومي غير متاح مع التقويم الهجري بنظام الـ24 ساعة <Tip>اجعل بداية اليوم عند المغرب، أو اختر التاريخ الميلادي أساسًا، ليتاح الرسم.</Tip></p>}
+    {(p.show || (p.graphic && gOk)) && <>
+      <Row label="طريقة الحساب"><select value={p.method} onChange={(e: any) => set({ method: e.target.value })}>{Object.entries(METHODS).map(([id, m]) => <option key={id} value={id}>{m.name}</option>)}</select></Row>
+      <CheckT checked={p.hanafi} onChange={v => set({ hanafi: v })} hint="يُحسب العصر حين يصير ظل الشيء مثليه.">العصر على المذهب الحنفي</CheckT>
+      {!c.location && <p className="text-sm text-[var(--partial)]">يلزم تحديد الموقع أعلاه لحساب المواقيت.</p>}
     </>}
-    {maghrib ? <Check checked={p.relation} onChange={v => set({ relation: v })}>إظهار علاقة اليوم الفعلي باليوم المستخدم في التطبيق (رسم الشمس والقمر وبداية اليوم الهجري)</Check>
-      : <p className="text-sm text-muted">يظهر خيار «علاقة اليوم الفعلي باليوم المستخدم» عند اختيار التقويم الهجري وبداية اليوم عند المغرب.</p>}
-    <p className="text-xs text-muted">الحساب فلكي يعمل دون إنترنت، والدقة نحو دقيقة إلى دقيقتين؛ تحقق من التقويم المحلي المعتمد في بلدك.</p>
   </Section>;
 }
-function CalendarSettings() {
+function LocationSection() {
   const { settings: c } = useStore();
-  const [lat, setLat] = useState(c.location ? String(c.location.lat) : '');
-  const [lon, setLon] = useState(c.location ? String(c.location.lon) : '');
+  const [edit, setEdit] = useState(false);
+  const [lat, setLat] = useState('');
+  const [lon, setLon] = useState('');
   const [msg, setMsg] = useState('');
-  const sunset = c.location ? sunsetMs(toKey(new Date()), c.location) : null;
   const [city, setCity] = useState('');
   const [country, setCountry] = useState('');
   const [found, setFound] = useState<{ name: string; admin1?: string; country?: string; latitude: number; longitude: number }[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const sunset = c.location ? sunsetMs(toKey(new Date()), c.location) : null;
+  const open = () => { setLat(c.location ? String(c.location.lat) : ''); setLon(c.location ? String(c.location.lon) : ''); setMsg(''); setFound(null); setEdit(true); };
   async function searchCity() {
     setSearching(true); setMsg(''); setFound(null);
     try {
-      // البحث بالاسم يتطلب اتصالًا مرة واحدة بخدمة Open-Meteo للترميز الجغرافي؛ يُرسل الاسم فقط وتُحفظ الإحداثيات محليًا
       const u = new URL('https://geocoding-api.open-meteo.com/v1/search');
       u.searchParams.set('name', city.trim()); u.searchParams.set('count', '10'); u.searchParams.set('language', 'ar'); u.searchParams.set('format', 'json');
       const r = await fetch(u); if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const j = await r.json();
-      const c = country.trim().toLowerCase();
-      const list = ((j.results ?? []) as any[]).filter(x => !c || `${x.country ?? ''} ${x.country_code ?? ''}`.toLowerCase().includes(c));
-      setFound(list); if (!list.length) setMsg('لا نتائج؛ جرّب كتابة الاسم بالإنجليزية أو غيّر الدولة، أو أدخل الإحداثيات يدويًا.');
-    } catch (e) { setMsg(`تعذر البحث (يلزم اتصال بالإنترنت): ${(e as Error).message}. يمكنك إدخال الإحداثيات يدويًا.`); }
+      const q = country.trim().toLowerCase();
+      const list = ((j.results ?? []) as any[]).filter(x => !q || `${x.country ?? ''} ${x.country_code ?? ''}`.toLowerCase().includes(q));
+      setFound(list); if (!list.length) setMsg('لا نتائج؛ جرّب الاسم بالإنجليزية أو أدخل الإحداثيات.');
+    } catch (e) { setMsg(`تعذر البحث (يلزم اتصال): ${(e as Error).message}. أدخل الإحداثيات يدويًا.`); }
     setSearching(false);
   }
   const saveLoc = (la: number, lo: number, label?: string) => {
     if (!(Math.abs(la) <= 90 && Math.abs(lo) <= 180)) return setMsg('إحداثيات غير صالحة.');
-    setMsg(''); void saveSettings({ location: { lat: la, lon: lo, label } });
+    void saveSettings({ location: { lat: la, lon: lo, label } }); setEdit(false);
   };
+  const loc = c.location;
+  return <Section title="الموقع">
+    <Row label="الموقع المحفوظ" hint="يُستخدم لحساب المغرب ومواقيت الصلاة محليًا على جهازك، ولا يُرسل لأي جهة. البحث بالاسم يرسل اسم المدينة فقط مرة واحدة إلى خدمة Open-Meteo ثم تُحفظ الإحداثيات هنا.">
+      <span className="flex items-center gap-2"><b>{loc ? (loc.label || `${loc.lat}، ${loc.lon}`) : 'غير محدد'}</b>{!edit && <Button variant="soft" onClick={open}>تعديل</Button>}</span></Row>
+    {loc && sunset !== null && !edit && <Row label="المغرب اليوم تقريبًا"><b>{new Date(sunset).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</b></Row>}
+    {edit && <div className="space-y-2 rounded-xl bg-soft p-3">
+      <div className="grid grid-cols-2 gap-2"><Field label="المدينة"><input value={city} placeholder="القاهرة" onChange={(e: any) => setCity(e.target.value)} onKeyDown={(e: any) => e.key === 'Enter' && city.trim() && searchCity()} /></Field>
+        <Field label="البلد (اختياري)"><input value={country} placeholder="مصر" onChange={(e: any) => setCountry(e.target.value)} onKeyDown={(e: any) => e.key === 'Enter' && city.trim() && searchCity()} /></Field></div>
+      <Button variant="soft" disabled={!city.trim() || searching} onClick={searchCity}>{searching ? 'جارٍ البحث…' : 'بحث'}</Button>
+      {found && found.length > 0 && <ul className="space-y-1">{found.map((x, i) => <li key={i}><button type="button" className="w-full rounded-lg bg-card p-2 text-start"
+        onClick={() => saveLoc(+x.latitude.toFixed(3), +x.longitude.toFixed(3), [x.name, x.admin1, x.country].filter(Boolean).join('، '))}>
+        <b>{x.name}</b><span className="block text-xs text-muted">{[x.admin1, x.country].filter(Boolean).join('، ')} · {x.latitude.toFixed(2)}, {x.longitude.toFixed(2)}</span></button></li>)}</ul>}
+      <div className="grid grid-cols-2 gap-2"><Field label="خط العرض"><input inputMode="decimal" dir="ltr" value={lat} onChange={(e: any) => setLat(e.target.value)} placeholder="30.04" /></Field>
+        <Field label="خط الطول"><input inputMode="decimal" dir="ltr" value={lon} onChange={(e: any) => setLon(e.target.value)} placeholder="31.24" /></Field></div>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => saveLoc(Number(lat), Number(lon), loc && Number(lat) === loc.lat && Number(lon) === loc.lon ? loc.label : undefined)} disabled={!lat || !lon}>حفظ</Button>
+        <Button variant="soft" onClick={() => navigator.geolocation?.getCurrentPosition(p => saveLoc(+p.coords.latitude.toFixed(3), +p.coords.longitude.toFixed(3), 'موقع الجهاز'), () => setMsg('تعذر تحديد الموقع؛ أدخل الإحداثيات يدويًا.'))}>استخدم موقعي</Button>
+        <Button variant="ghost" onClick={() => setEdit(false)}>إلغاء</Button>
+      </div>
+      {msg && <p role="alert" className="text-sm text-danger">{msg}</p>}
+    </div>}
+  </Section>;
+}
+function CalendarSettings() {
+  const { settings: c } = useStore();
   return <Section title="التاريخ">
-    <Field label="التاريخ الأساسي للتطبيق"><Seg label="التاريخ الأساسي" value={c.calendar} onChange={v => saveSettings({ calendar: v })} options={[['gregorian', 'ميلادي'], ['hijri', 'هجري']]} /></Field>
-    <p className="text-sm text-muted">الهجري وفق تقويم أم القرى المدمج في المتصفح، وقد يختلف يومًا عن رؤية الهلال في بلدك.</p>
-    {c.calendar === 'hijri' && <>
-      <Field label="يبدأ اليوم من"><Seg label="بداية اليوم" value={c.dayStart} onChange={v => saveSettings({ dayStart: v })} options={[['midnight', 'منتصف الليل (12)'], ['maghrib', 'أذان المغرب']]} /></Field>
-      {c.dayStart === 'maghrib' && <div className="space-y-2 rounded-xl bg-soft p-3">
-        <p className="text-sm">يُحسب وقت المغرب (غروب الشمس) محليًا على جهازك من موقعك، دون إرسال الموقع لأي جهة، ثم يُحفظ في هذا المتصفح فقط.</p>
-        <div className="space-y-2 rounded-xl border border-line p-2">
-          <p className="text-sm font-medium">البحث باسم المدينة والبلد</p>
-          <div className="grid grid-cols-2 gap-2"><Field label="المدينة"><input value={city} placeholder="القاهرة" onChange={(e: any) => setCity(e.target.value)} onKeyDown={(e: any) => e.key === 'Enter' && city.trim() && searchCity()} /></Field>
-            <Field label="البلد (اختياري)"><input value={country} placeholder="مصر" onChange={(e: any) => setCountry(e.target.value)} onKeyDown={(e: any) => e.key === 'Enter' && city.trim() && searchCity()} /></Field></div>
-          <Button variant="soft" disabled={!city.trim() || searching} onClick={searchCity}>{searching ? 'جارٍ البحث…' : 'بحث'}</Button>
-          <p className="text-xs text-muted">يُرسَل اسم المدينة فقط إلى خدمة Open-Meteo للترميز الجغرافي لمرة واحدة، وتُحفظ الإحداثيات على جهازك.</p>
-          {found && found.length > 0 && <ul className="space-y-1">{found.map((x, i) => <li key={i}><button type="button" className="w-full rounded-lg bg-soft p-2 text-start"
-            onClick={() => { const la = +x.latitude.toFixed(3), lo = +x.longitude.toFixed(3), label = [x.name, x.admin1, x.country].filter(Boolean).join('، '); setLat(String(la)); setLon(String(lo)); saveLoc(la, lo, label); setFound(null); }}>
-            <b>{x.name}</b><span className="block text-xs text-muted">{[x.admin1, x.country].filter(Boolean).join('، ')} · {x.latitude.toFixed(2)}, {x.longitude.toFixed(2)}</span></button></li>)}</ul>}
-        </div>
-        {c.location?.label && <p className="text-sm">الموقع المحفوظ: <b>{c.location.label}</b></p>}
-        <div className="grid grid-cols-2 gap-2"><Field label="خط العرض"><input inputMode="decimal" dir="ltr" value={lat} onChange={(e: any) => setLat(e.target.value)} placeholder="30.04" /></Field>
-          <Field label="خط الطول"><input inputMode="decimal" dir="ltr" value={lon} onChange={(e: any) => setLon(e.target.value)} placeholder="31.24" /></Field></div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="soft" onClick={() => saveLoc(Number(lat), Number(lon))} disabled={!lat || !lon}>حفظ الإحداثيات</Button>
-          <Button variant="soft" onClick={() => navigator.geolocation?.getCurrentPosition(p => { setLat(p.coords.latitude.toFixed(3)); setLon(p.coords.longitude.toFixed(3)); saveLoc(+p.coords.latitude.toFixed(3), +p.coords.longitude.toFixed(3), 'موقع الجهاز'); }, () => setMsg('تعذر تحديد الموقع؛ أدخل الإحداثيات يدويًا.'))}>استخدم موقعي</Button>
-        </div>
-        {msg && <p role="alert" className="text-sm text-danger">{msg}</p>}
-        {!c.location ? <p className="text-sm text-danger">حدد موقعك لتفعيل بداية اليوم من المغرب؛ حتى ذلك الحين يبدأ اليوم من منتصف الليل.</p>
-          : sunset === null ? <p className="text-sm text-danger">لا غروب في هذا الموقع اليوم.</p>
-          : <p className="text-sm">المغرب اليوم تقريبًا: <b>{new Date(sunset).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</b> (حساب تقريبي، قد يفرق دقائق عن التقويم المعتمد في بلدك).</p>}
-      </div>}
-    </>}
+    <Row label="التاريخ الأساسي" hint="الهجري وفق تقويم أم القرى المدمج في المتصفح، وقد يختلف يومًا عن رؤية الهلال في بلدك.">
+      <Seg label="التاريخ الأساسي" value={c.calendar} onChange={v => saveSettings({ calendar: v })} options={[['gregorian', 'ميلادي'], ['hijri', 'هجري']]} /></Row>
+    {c.calendar === 'hijri' && <Row label="يبدأ اليوم من" hint="عند «المغرب» يبدأ اليوم الهجري من غروب الشمس ويُحسب وقته من موقعك. وإن لم يُحدَّد الموقع يبدأ اليوم من منتصف الليل. ومع «منتصف الليل» لا يتاح الرسم اليومي.">
+      <Seg label="بداية اليوم" value={c.dayStart} onChange={v => saveSettings({ dayStart: v })} options={[['midnight', 'منتصف الليل'], ['maghrib', 'المغرب']]} /></Row>}
   </Section>;
 }
 function ReaderSettings() {
   const { settings: c, layout } = useStore();
-  return <Section title="القارئ والمصحف">
-    <Field label="طريقة العرض"><Seg label="طريقة العرض" value={c.readerView} onChange={v => saveSettings({ readerView: v })} options={[['page', 'بالصفحات'], ['surah', 'بالسورة'], ['juz', 'بالأجزاء']]} /></Field>
-    <Check checked={c.pageLayout} onChange={v => saveSettings({ pageLayout: v })}>عرض المصحف وفق تخطيط صفحة المدينة (الأسطر)
-      <span className="block text-sm text-muted">تنبيه: عند التفعيل يتبع حجم الخط عرض الصفحة ولا يمكن تغييره بالأزرار. {layout ? `ملف التخطيط جاهز (${layout.goodPages.length} صفحة).` : 'يلزم استيراد ملف التخطيط أدناه، وإلا يُعرض النص العادي.'}</span></Check>
-    <Check checked={c.surahInfo} onChange={v => saveSettings({ surahInfo: v })}>عرض بيانات السورة بجوار اسمها (ترتيبها، عدد آياتها، مكية أو مدنية)</Check>
-    <Check checked={c.sideBox} onChange={v => saveSettings({ sideBox: v })}>علامات الأرباع والسجدات في موضعها داخل النص (مع بيان من يعتمد كل سجدة)</Check>
+  return <Section title="القارئ والمصحف والرئيسية">
+    <Row label="طريقة العرض"><Seg label="طريقة العرض" value={c.readerView} onChange={v => saveSettings({ readerView: v })} options={[['page', 'صفحات'], ['surah', 'سور'], ['juz', 'أجزاء']]} /></Row>
+    <CheckT checked={c.pageLayout} onChange={v => saveSettings({ pageLayout: v })} hint={<>عند التفعيل يتبع حجم الخط عرض الصفحة ولا يمكن تغييره بالأزرار. {layout ? `ملف التخطيط جاهز (${layout.goodPages.length} صفحة).` : 'يلزم استيراد ملف التخطيط من قسم بيانات المصحف، وإلا يُعرض النص العادي.'}</>}>تخطيط صفحة المدينة (الأسطر)</CheckT>
+    <Check checked={c.surahInfo} onChange={v => saveSettings({ surahInfo: v })}>بيانات السورة بجوار اسمها</Check>
+    <CheckT checked={c.sideBox} onChange={v => saveSettings({ sideBox: v })} hint="تظهر علامات الأرباع والسجدات (مع بيان من يعتمد كل سجدة) على هامش الصفحة.">علامات الأرباع والسجدات</CheckT>
     <Check checked={c.groupByCategory} onChange={v => saveSettings({ groupByCategory: v })}>تجميع مهام الرئيسية حسب التصنيف</Check>
+    <Check checked={c.showKhatmahs} onChange={v => saveSettings({ showKhatmahs: v })}>عرض الختمات في الرئيسية أسفل المهام</Check>
   </Section>;
 }
 function AthkarSettings() {
@@ -244,6 +252,7 @@ export function Settings() {
     <a href="#/settings/help" className="flex items-center justify-between rounded-2xl border border-line bg-card p-4 font-bold text-brand"><span>تعليمات الاستخدام والإشادات</span><span aria-hidden>‹</span></a>
     <Appearance />
     <CalendarSettings />
+    <LocationSection />
     <PrayerSettings />
     <ReaderSettings />
     <AthkarSettings />
@@ -276,6 +285,10 @@ export function Settings() {
         <DataImport />
       </div></details>}
       <QuranExtras />
+    </Section>
+    <Section title="استعادة الإعدادات">
+      <ConfirmButton label="استعادة الإعدادات الافتراضية" title="استعادة الإعدادات" confirmLabel="استعادة"
+        message="تعود كل الإعدادات (المظهر والموقع والقارئ والأذكار…) إلى وضعها الأول. لا تُحذف عاداتك ولا ختماتك ولا قوالبك ولا مفضلة الأذكار." onConfirm={() => saveSettings({ ...DEFAULT_SETTINGS, templates: getState().settings.templates, athkarFavs: getState().settings.athkarFavs, lastExport: getState().settings.lastExport })} />
     </Section>
     <Section title="حذف جميع بياناتي">
       <ConfirmButton label="حذف كل البيانات" title="تأكيد الحذف" confirmLabel="احذف نهائيًا" onConfirm={async () => { await deleteAll(); setMessage('حُذفت بياناتك.'); }}

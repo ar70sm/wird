@@ -21,15 +21,15 @@ const opt = (c: Check): Check => v => v === undefined || c(v);
 const one = (...x: unknown[]): Check => v => x.includes(v);
 
 const habit = obj({
-  id, name: str, description: str, categoryId: opt(id), type: one('check', 'count', 'quantity', 'checklist', 'quran', 'athkar', 'group'), target: num, min: opt(num), weight: opt(num), order: opt(num), links: opt(list(obj({ id, kind: one('link', 'file', 'app'), label: str, value: str }))), minMode: opt(one('count', 'percent')), unit: str,
+  id, name: str, description: str, categoryId: opt(id), type: one('check', 'count', 'quantity', 'checklist', 'quran', 'athkar', 'group'), target: num, min: opt(num), weight: opt(num), order: opt(num), links: opt(list(obj({ id, kind: one('link', 'file', 'app', 'athkar'), label: str, value: str }))), minMode: opt(one('count', 'percent')), unit: str,
   items: list(obj({ id, text: str })), athkar: opt(obj({ source: id, collection: str })), parentId: opt(id), templateKey: opt(str),
   schedules: v => Array.isArray(v) && v.length > 0 && v.every(obj({ from: isDateKey, schedule: isSchedule })),
-  pauses: list(obj({ from: isDateKey, to: opt(isDateKey) })), startDate: isDateKey, endDate: opt(isDateKey), khatmahId: opt(id), createdAt: str, updatedAt: str,
+  pauses: list(obj({ from: isDateKey, to: opt(isDateKey) })), startDate: isDateKey, endDate: opt(isDateKey), khatmahId: opt(id), kLink: opt(obj({ id, ask: v => typeof v === 'boolean' })), createdAt: str, updatedAt: str,
 });
 const entry = obj({ id, habitId: id, date: isDateKey, value: num, target: num, min: opt(num), checked: list(str), done: v => typeof v === 'boolean', updatedAt: str, forced: opt(v => typeof v === 'boolean') });
 const khatmah = obj({
   id, name: str, type: one('template', 'days', 'amount', 'custom'), templateId: opt(str), startDate: isDateKey,
-  wirds: list(obj({ start: pos, end: pos })), position: pos, farthest: pos, createdAt: str, updatedAt: str, completedAt: opt(str),
+  wirds: list(obj({ start: pos, end: pos })), position: pos, farthest: pos, createdAt: str, updatedAt: str, completedAt: opt(str), skips: opt(list(obj({ date: isDateKey, days: num }))),
 });
 const log = obj({ id, khatmahId: id, at: str, date: isDateKey, prev: pos, next: pos, kind: one('complete', 'stop', 'rewind'), wirds: list(num) });
 const category = obj({ id, name: str, color: opt(str), icon: opt(v => typeof v === 'string' && v.length < 200_000), createdAt: str, updatedAt: str });

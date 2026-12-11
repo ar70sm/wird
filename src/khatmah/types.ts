@@ -7,6 +7,8 @@ export interface Khatmah {
   position: number;
   farthest: number;
   createdAt: string; updatedAt: string; completedAt?: string;
+  /** أيام تم تجاوزها عند «البدء من جديد»: في التاريخ date تجاوز المستخدم days يومًا */
+  skips?: { date: string; days: number }[];
 }
 export interface ReadingLog {
   id: string; khatmahId: string; at: string; date: string;

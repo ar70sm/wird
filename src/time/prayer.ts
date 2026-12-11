@@ -55,8 +55,3 @@ export function formatRemaining(ms: number): string {
   const n = (x: number) => x.toLocaleString('ar-EG');
   return h ? `${n(h)} س ${n(r)} د` : `${n(r)} د`;
 }
-/** إضاءة القمر ليوم هجري (1..30) عند مغرب ذلك اليوم تقريبًا، وهل هو متزايد */
-export function moonPhase(hijriDay: number): { illum: number; waxing: boolean } {
-  const age = Math.min(29.53, Math.max(0, hijriDay - 0.5)), frac = age / 29.53;
-  return { illum: (1 - Math.cos(2 * Math.PI * frac)) / 2, waxing: frac < 0.5 };
-}

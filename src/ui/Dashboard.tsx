@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { logHabit, useStore, completeWird } from '../state/store';
+import { logHabit, useStore, completeWird, setPosition, restartKhatmah } from '../state/store';
+import { lateDays, currentIndex } from '../progress/engine';
+import { AyahPicker } from './pickers';
 import { dueChildren, isShown, isShownFlexible, isTask, statusOf, taskDate, taskState, weightOf, byOrder, type Ctx, type Status } from '../habits/engine';
-import { addDays, formatGregorian, formatHijri, relativeLabel, toKey, todayKey } from '../habits/dates';
+import { addDays, diffDays, formatGregorian, formatHijri, relativeLabel, toKey, todayKey } from '../habits/dates';
 import type { Category, Habit } from '../habits/types';
 import { label } from '../quran/query';
 import { Bar, Button, Card, CatIcon, Empty, Icon, LinkButton, Modal, pct, Title } from './kit';
@@ -39,12 +41,24 @@ function Leaf({ h, date, ctx }: { h: Habit; date: string; ctx: Ctx }) {
   const numeric = h.type === 'count' || h.type === 'quantity';
   const step = h.type === 'quantity' ? Math.max(1, Math.round(h.target / 10)) : 1;
   const entry = ctx.entry(h.id, date);
+  const s = useStore();
+  const kl = h.kLink ? s.khatmahs.find(x => x.id === h.kLink!.id) : undefined;
+  const [kModal, setKModal] = useState<'late' | 'ask' | null>(null);
+  const [pick, setPick] = useState(0);
+  const lateN = kl ? lateDays(kl, todayKey()) : 0;
+  const kIdx = kl ? currentIndex(kl.wirds, kl.position) : -1, kW = kl && s.dataset && kIdx >= 0 ? kl.wirds[kIdx] : undefined;
+  const stopped = kl ? ([...s.logs].filter(l => l.khatmahId === kl.id).sort((a, b) => b.at.localeCompare(a.at))[0]?.date ?? kl.startDate) : '';
+  const onRing = async () => {
+    if (kl && !st.done && lateN > 0) return setKModal('late');
+    await logHabit(h, date, { kind: 'toggle' });
+    if (kl && h.kLink!.ask && !st.done) { setPick(kl.position || 1); setKModal('ask'); }
+  };
   const sub = h.type === 'checklist' ? `${st.value} من ${st.target} عناصر${st.min ? ` · الحد الأدنى ${st.min}` : ''}`
     : numeric ? `${st.value} من ${st.target} ${h.unit}${st.min ? ` · الحد الأدنى ${st.min}` : ''}` : h.type === 'athkar' ? `الأذكار · ${h.athkar?.collection ?? ''}` : '';
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <Ring st={st} name={`إتمام ${h.name}`} onClick={() => logHabit(h, date, { kind: 'toggle' })} />
+        <Ring st={st} name={`إتمام ${h.name}`} onClick={onRing} />
         <button type="button" className="min-w-0 flex-1 text-start" onClick={() => setOpen(true)}>
           <h3 className={`font-bold ${st.done ? 'text-muted' : ''} ${st.level === 'full' ? 'line-through' : ''}`}>{h.name}</h3>
           {sub && <p className="text-sm text-muted">{sub}</p>}
@@ -57,6 +71,20 @@ function Leaf({ h, date, ctx }: { h: Habit; date: string; ctx: Ctx }) {
         </div>}
       </div>
       <LinkChips links={h.links} />
+      {kl && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-soft p-2 text-sm">
+        <span>{kW && s.dataset ? <>ورد اليوم: {label(s.dataset, kW.start)} ← {label(s.dataset, kW.end)}</> : 'اكتملت الختمة'}{lateN > 0 && <b className="ms-2 text-[var(--partial)]">متأخر {lateN} {lateN === 1 ? 'يومًا' : 'أيام'}</b>}</span>
+        <LinkButton variant="soft" href={`#/quran/khatmah/${kl.id}`}>الذهاب للختمة</LinkButton></div>}
+      {kModal === 'late' && kl && <Modal title="أوراد متأخرة" onClose={() => setKModal(null)}>
+        <p>لا يمكن إتمام «{h.name}» وفي ختمة «{kl.name}» {lateN} {lateN === 1 ? 'يوم' : 'أيام'} من الأوراد المتأخرة. اقرأها أو ابدأ من جديد، أو ارجع إلى اليوم الذي توقفت عنده.</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="soft" onClick={() => { setKModal(null); window.dispatchEvent(new CustomEvent('wird-goto-date', { detail: stopped })); }}>الرجوع إلى يوم التوقف ({stopped})</Button>
+          <LinkButton href={`#/quran/khatmah/${kl.id}`}>الذهاب للختمة</LinkButton>
+        </div></Modal>}
+      {kModal === 'ask' && kl && s.dataset && <Modal title="موضع القراءة" onClose={() => setKModal(null)}>
+        <p>هل تريد تغيير موضع القراءة في «{kl.name}»؟</p>
+        {kW && <Button onClick={async () => { await completeWird(kl.id); setKModal(null); }}>إتمام الورد الحالي ({label(s.dataset, kW.end)})</Button>}
+        <AyahPicker ds={s.dataset} label="آخر آية قرأتها" value={pick} onChange={setPick} />
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setKModal(null)}>بدون تغيير</Button><Button variant="soft" onClick={async () => { await setPosition(kl.id, pick); setKModal(null); }}>حفظ الموضع</Button></div></Modal>}
       {(numeric || h.type === 'checklist') && <Bar value={st.ratio} label={h.name} partial={st.level === 'partial' || st.level === 'min'} />}
       {h.type === 'checklist' && <ul className="grid gap-1 sm:grid-cols-2">{h.items.map(i => (
         <li key={i.id}><label className="flex items-center gap-2 py-1"><input type="checkbox" checked={!!entry?.checked.includes(i.id)} onChange={() => logHabit(h, date, { kind: 'item', itemId: i.id })} />{i.text}</label></li>
@@ -90,6 +118,8 @@ function QuranRow({ h, date, today }: { h: Habit; date: string; today: string })
               : <p className="text-sm text-muted">اكتملت الختمة، تقبّل الله.</p>}
         </div>
       </div>
+      {k && lateDays(k, today) > 0 && date === today && <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><b className="text-[var(--partial)]">متأخر {lateDays(k, today)} {lateDays(k, today) === 1 ? 'يومًا' : 'أيام'}</b>
+        <Button variant="soft" onClick={() => restartKhatmah(k.id, today)}>ابدأ من جديد</Button></div>}
       {q && <Bar value={q.ratio} label={h.name} />}
       <div className="flex flex-wrap gap-2">
         <LinkButton variant="soft" href={s.dataset ? `#/quran/read?k=${h.khatmahId}` : '#/quran'}>{s.dataset ? 'اقرأ' : 'تجهيز المصحف'}</LinkButton>
@@ -142,18 +172,20 @@ export function Dashboard() {
   const ctx = useCtx();
   const [offset, setOffset] = useState(0);
   const date = addDays(today, offset);
+  useEffect(() => { const f = (e: any) => { const n = diffDays(todayKey(), String(e.detail)); if (n <= 0) setOffset(n); }; window.addEventListener('wird-goto-date', f); return () => window.removeEventListener('wird-goto-date', f); }, []);
   const top = [...s.habits].filter(h => !h.parentId).sort(byOrder);
-  const habitsTop = top.filter(h => !isTask(h)), tasks = top.filter(isTask);
+  const habitsTop = top.filter(h => !isTask(h) && h.type !== 'quran'), tasks = top.filter(isTask);
+  const quranTop = s.settings.showKhatmahs ? top.filter(h => h.type === 'quran' && !isTask(h)) : [];
+  const dueQ = quranTop.filter(h => isShown(h, date, ctx)), flexQ = quranTop.filter(h => !dueQ.includes(h) && isShownFlexible(h, date) && ctx.quran(h, date) !== null);
   const due = habitsTop.filter(h => isShown(h, date, ctx));
   const dayTasks = tasks.filter(h => taskDate(h) === date), overdue = date === today ? tasks.filter(h => taskState(h, today, ctx) === 'overdue') : [];
-  const allDue = [...due, ...dayTasks, ...overdue];
+  const allDue = [...due, ...dayTasks, ...overdue, ...dueQ];
   const flexible = habitsTop.filter(h => !due.includes(h) && isShownFlexible(h, date) && (h.type !== 'group' || dueChildren(h, date, ctx).length > 0) && (h.type !== 'quran' || ctx.quran(h, date) !== null));
   const done = allDue.filter(h => statusOf(h, isTask(h) ? taskDate(h) : date, ctx).done).length;
   // نسبة إنجاز اليوم مرجّحة بمعامل كل مهمة أساسية
   const sumW = allDue.reduce((n, h) => n + weightOf(h), 0), dayRatio = sumW ? allDue.reduce((n, h) => n + weightOf(h) * statusOf(h, isTask(h) ? taskDate(h) : date, ctx).ratio, 0) / sumW : 0;
   const hijriMain = s.settings.calendar === 'hijri';
   const wd = WEEKDAY[new Date(`${date}T00:00:00Z`).getUTCDay()];
-  const afterMaghrib = offset === 0 && date !== toKey(new Date());
   const sections: { cat?: Category; list: Habit[] }[] = [];
   if (s.settings.groupByCategory && s.categories.length) {
     const order = [...s.categories].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -171,22 +203,19 @@ export function Dashboard() {
         <Button variant="ghost" onClick={() => setOffset(offset - 1)} aria-label="اليوم السابق"><Icon name="prev" /></Button>
         <div className="text-center">
           <p className="font-bold">{hijriMain ? `${wd}، ${formatHijri(date)}` : formatGregorian(date)}</p>
-          <p className="text-sm text-muted">{hijriMain ? formatGregorian(date) : `${formatHijri(date)} (أم القرى)`}</p>
-          {afterMaghrib && <p className="text-xs text-muted">بدأ اليوم الهجري بعد المغرب</p>}
+          <p className="text-sm text-muted">{hijriMain ? formatGregorian(date) : formatHijri(date)}</p>
           {offset !== 0 && <p className="mt-1 inline-block rounded-full bg-soft px-3 py-0.5 text-sm font-bold">{relativeLabel(date, today)}</p>}
         </div>
         <Button variant="ghost" disabled={offset >= 0} onClick={() => setOffset(offset + 1)} aria-label="اليوم التالي"><Icon name="next" /></Button>
       </div>
       {allDue.length > 0 && <>
-        <dl className="grid grid-cols-3 text-center">
-          {[['المجدول', allDue.length], ['المكتمل', done], ['الإنجاز', pct(dayRatio)]].map(([k, v]) => <div key={k}><dt className="text-sm text-muted">{k}</dt><dd className="text-2xl font-bold">{v}</dd></div>)}
-        </dl>
+        <p className="flex items-baseline justify-between"><span className="font-bold">{done} من {allDue.length}</span><span className="text-xl font-bold">{pct(dayRatio)}</span></p>
         <Bar value={dayRatio} label="إنجاز اليوم" partial={dayRatio < 1} />
       </>}
     </Card>
     {!s.habits.length ? <Empty title="أهلًا بك في وِرد">
-      <p className="text-muted">أضف أول عادة أو ورد لتبدأ المتابعة، أو اختر من المهام الجاهزة. بياناتك تبقى على هذا الجهاز وحده.</p>
-      <div className="flex flex-wrap justify-center gap-2"><LinkButton href="#/habits?lib=1"><Icon name="grid" />المهام الجاهزة</LinkButton><LinkButton variant="soft" href="#/habits?edit=new"><Icon name="plus" />عادة جديدة</LinkButton><LinkButton variant="soft" href="#/quran">ابدأ ختمة</LinkButton></div>
+      <p className="text-muted">أضف أول عادة أو ورد لتبدأ المتابعة، أو اختر من القوالب الجاهزة. بياناتك تبقى على هذا الجهاز وحده.</p>
+      <div className="flex flex-wrap justify-center gap-2"><LinkButton href="#/habits?lib=1"><Icon name="grid" />القوالب الجاهزة</LinkButton><LinkButton variant="soft" href="#/habits?edit=new"><Icon name="plus" />عادة جديدة</LinkButton><LinkButton variant="soft" href="#/quran">ابدأ ختمة</LinkButton></div>
     </Empty> : <>
       {due.length ? sections.map((sec, i) => <div key={sec.cat?.id ?? `r${i}`} className="space-y-3">
         {(sections.length > 1 || sec.cat) && <h2 className="flex items-center gap-2 pt-1 font-bold" style={sec.cat?.color ? { color: sec.cat.color } : undefined}>{sec.cat ? <><CatIcon icon={sec.cat.icon} className="size-5" />{sec.cat.name}</> : 'بلا تصنيف'}</h2>}
@@ -196,8 +225,9 @@ export function Dashboard() {
         <ul className="space-y-3">{[...overdue, ...dayTasks].map(h => <li key={`${h.id}${date}`}><Card color={s.categories.find(c => c.id === h.categoryId)?.color}>
           {overdue.includes(h) && <p className="mb-1 text-xs font-bold text-danger">متأخرة · استحقاقها {relativeLabel(taskDate(h), today)} ({formatGregorian(taskDate(h))})</p>}
           <Node h={h} date={taskDate(h)} ctx={ctx} depth={0} today={today} /></Card></li>)}</ul></section>}
+      {(dueQ.length > 0 || flexQ.length > 0) && <section className="space-y-3"><h2 className="pt-2 font-bold">الختمات</h2><ul className="space-y-3">{[...dueQ, ...flexQ].map(card)}</ul></section>}
       {flexible.length > 0 && <><h2 className="pt-2 font-bold text-muted">بلا موعد ثابت</h2><ul className="space-y-3">{flexible.map(card)}</ul></>}
-      <div className="flex flex-wrap gap-2"><LinkButton variant="soft" href="#/habits?edit=new"><Icon name="plus" />إضافة عادة أو ورد</LinkButton><LinkButton variant="soft" href="#/habits?lib=1"><Icon name="grid" />المهام الجاهزة</LinkButton></div>
+      <div className="flex flex-wrap gap-2"><LinkButton variant="soft" href="#/habits?edit=new"><Icon name="plus" />إضافة عادة أو ورد</LinkButton><LinkButton variant="soft" href="#/habits?lib=1"><Icon name="grid" />القوالب الجاهزة</LinkButton></div>
     </>}
   </>;
 }

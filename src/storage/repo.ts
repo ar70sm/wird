@@ -1,5 +1,6 @@
 import { getAll, openDb, write, type Op } from './db';
-import type { Category, Entry, Habit, TaskTemplate } from '../habits/types';
+import type { Category, Entry, Habit } from '../habits/types';
+import { fromLegacyTask, isTpl, type Tpl } from '../habits/library';
 import type { Method } from '../time/prayer';
 import type { Khatmah, ReadingLog } from '../khatmah/types';
 import type { Dataset, Layout } from '../quran/types';
@@ -14,10 +15,13 @@ export interface Settings {
   /** مفضلات الأذكار: عناوين المجموعات (source|title) */
   athkarFavs: string[];
   /** مواقيت الصلاة على الرئيسية، ورسم علاقة اليوم الهجري بالميلادي */
-  prayer: { show: boolean; method: Method; hanafi: boolean; relation: boolean };
+  prayer: { show: boolean; method: Method; hanafi: boolean; graphic: boolean; pos: 'above' | 'below' };
   /** تخصيص ألوان الثيم لكل وضع */
   colors: { light: Partial<Colors>; dark: Partial<Colors> };
-  taskTemplates: TaskTemplate[];
+  /** قوالب المستخدم (بنية موحدة قابلة للمشاركة) */
+  templates: Tpl[];
+  /** إظهار الختمات في الرئيسية أسفل المهام */
+  showKhatmahs: boolean;
 }
 export type ColorKey = 'bg' | 'card' | 'ink' | 'brand';
 export type Colors = Record<ColorKey, string>
@@ -25,14 +29,10 @@ export const DEFAULT_SETTINGS: Settings = {
   id: 'main', theme: 'system', accent: 'green', fontSize: 28, lastPage: 1, calendar: 'gregorian', dayStart: 'midnight',
   readerView: 'page', pageLayout: false, surahInfo: true, sideBox: true, groupByCategory: true,
   athkar: { view: 'single', autoAdvance: true, tap: 'page', multi: 'nested', showMeta: true },
-  athkarFavs: [], prayer: { show: false, method: 'egypt', hanafi: false, relation: true }, colors: { light: {}, dark: {} }, taskTemplates: [],
+  athkarFavs: [], prayer: { show: false, method: 'egypt', hanafi: false, graphic: false, pos: 'below' }, colors: { light: {}, dark: {} }, templates: [], showKhatmahs: true,
 };
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const cleanColors = (c: any): Partial<Colors> => Object.fromEntries((['bg', 'card', 'ink', 'brand'] as ColorKey[]).filter(k => HEX.test(c?.[k])).map(k => [k, c[k]]));
-const isTaskTemplate = (t: any): t is TaskTemplate => !!t && typeof t.id === 'string' && typeof t.label === 'string' && typeof t.name === 'string' && typeof t.description === 'string'
-  && ['check', 'count', 'quantity', 'checklist', 'athkar'].includes(t.type) && Number.isFinite(t.target) && typeof t.unit === 'string' && typeof t.date === 'string'
-  && Array.isArray(t.items) && t.items.every((x: unknown) => typeof x === 'string') && Array.isArray(t.links)
-  && t.links.every((l: any) => l && ['link', 'file', 'app'].includes(l.kind) && typeof l.label === 'string' && typeof l.value === 'string');
 const one = <T,>(v: unknown, ok: readonly T[], d: T): T => (ok.includes(v as T) ? (v as T) : d);
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
 /** يقبل أي كائن ويعيد إعدادات صالحة بالكامل (القيم غير الصالحة تعود للافتراضي) */
@@ -52,9 +52,10 @@ export function sanitizeSettings(r: any): Settings {
     groupByCategory: bool(r?.groupByCategory, d.groupByCategory),
     athkar: { view: one(a.view, ['list', 'single'], d.athkar.view), autoAdvance: bool(a.autoAdvance, d.athkar.autoAdvance), tap: one(a.tap, ['button', 'page'], d.athkar.tap),
       multi: one(a.multi, ['nested', 'text', 'split'], d.athkar.multi), showMeta: bool(a.showMeta, d.athkar.showMeta) },
-    prayer: { show: bool(r?.prayer?.show, false), method: one(r?.prayer?.method, ['egypt', 'mwl', 'umm', 'isna', 'karachi'] as Method[], 'egypt'), hanafi: bool(r?.prayer?.hanafi, false), relation: bool(r?.prayer?.relation, true) },
+    prayer: { show: bool(r?.prayer?.show, false), method: one(r?.prayer?.method, ['egypt', 'mwl', 'umm', 'isna', 'karachi'] as Method[], 'egypt'), hanafi: bool(r?.prayer?.hanafi, false), pos: one(r?.prayer?.pos, ['above', 'below'] as const, 'below'), graphic: bool(r?.prayer?.graphic, r?.dayStart === 'maghrib' && r?.prayer?.relation !== false && r?.prayer?.show !== undefined) },
     colors: { light: cleanColors(r?.colors?.light), dark: cleanColors(r?.colors?.dark) },
-    taskTemplates: Array.isArray(r?.taskTemplates) ? r.taskTemplates.filter(isTaskTemplate).slice(0, 200) : [],
+    templates: Array.isArray(r?.templates) ? r.templates.filter(isTpl).slice(0, 300) : Array.isArray(r?.taskTemplates) ? r.taskTemplates.map(fromLegacyTask).filter((t: Tpl | null): t is Tpl => !!t).slice(0, 300) : [],
+    showKhatmahs: bool(r?.showKhatmahs, true),
     athkarFavs: Array.isArray(r?.athkarFavs) ? [...new Set<string>(r.athkarFavs.filter((x: unknown) => typeof x === 'string' && x.length < 500))].slice(0, 500) : [],
   };
 }

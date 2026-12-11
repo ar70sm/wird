@@ -4,7 +4,7 @@ import { findCollection, itemKey, sourcesOf } from '../athkar/sources';
 import { totalOf, type Dhikr } from '../athkar/data';
 import type { Settings } from '../storage/repo';
 import type { Habit } from '../habits/types';
-import { Bar, Button, Card, Icon, Modal, Seg } from './kit';
+import { Bar, Button, Card, Icon, Modal, Seg, Tip } from './kit';
 
 type Multi = Settings['athkar']['multi'];
 export interface ViewPart { text: string; count: number }
@@ -29,10 +29,10 @@ export function AthkarOptions() {
     <Seg label="طريقة العرض" value={cfg.view} onChange={v => set({ view: v })} options={[['single', 'ذكر واحد'], ['list', 'قائمة']]} />
     <Seg label="طريقة العدّ" value={cfg.tap} onChange={v => set({ tap: v })} options={[['page', 'بالضغط على الذكر'], ['button', 'بزر']]} />
     <label className="flex items-center gap-2"><input type="checkbox" checked={cfg.autoAdvance} onChange={(e: any) => set({ autoAdvance: e.target.checked })} />الانتقال التلقائي بعد اكتمال الذكر (في عرض ذكر واحد)</label>
-    <div className="space-y-1"><p className="text-sm text-muted">الذكر الذي يضم أكثر من ذكر (مثل «سبحان الله 33، الحمد لله 33…»)</p>
-      <Seg label="الذكر متعدد الأجزاء" value={cfg.multi} onChange={v => set({ multi: v })} options={[['nested', 'النص الأصلي مع عدّاد لكل جزء'], ['text', 'النص الأصلي فقط'], ['split', 'كل جزء مستقل']]} /></div>
-    <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={cfg.showMeta} onChange={(e: any) => set({ showMeta: e.target.checked })} /><span>إظهار المصدر والفضل تحت كل ذكر
-      <span className="block text-sm text-muted">عند إخفائه يظهر زر لإظهاره للذكر الحالي فقط، ويختفي بالضغط على العدّاد أو بالانتقال لذكر آخر.</span></span></label>
+    <div className="flex flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-1.5">الذكر متعدد الأجزاء<Tip>الذكر الذي يضم أكثر من ذكر مثل «سبحان الله 33، الحمد لله 33…». تتبع عدّادات الأجزاء طريقة العدّ المختارة: باللمس إن اخترت اللمس، وبزر إن اخترت الزر.</Tip></span>
+      <Seg label="الذكر متعدد الأجزاء" value={cfg.multi} onChange={v => set({ multi: v })} options={[['nested', 'عدّاد لكل جزء'], ['text', 'النص فقط'], ['split', 'كل جزء مستقل']]} /></div>
+    <div className="flex items-center justify-between gap-2"><label className="flex items-center gap-2"><input type="checkbox" checked={cfg.showMeta} onChange={(e: any) => set({ showMeta: e.target.checked })} />إظهار المصدر والفضل تحت كل ذكر</label>
+      <Tip end>عند إخفائه يظهر زر لإظهاره للذكر الحالي فقط، ويختفي بالضغط على العدّاد أو بالانتقال لذكر آخر.</Tip></div>
   </div>;
 }
 
@@ -75,10 +75,13 @@ export function AthkarViewer({ items, onDone, doneLabel = 'تم' }: { items: Vie
           className={`whitespace-pre-wrap leading-loose ${cfg.tap === 'page' ? 'cursor-pointer select-none' : ''} ${big ? 'min-h-40 py-4' : ''}`} style={{ fontSize: `${(big ? 1.35 : 1.1) * scale}rem` }}>{i.text}</div>
         {i.parts && <ul className="space-y-2" aria-label="عدّادات أجزاء الذكر">{i.parts.map((p, j) => {
           const pc = Math.min(got(i, j), p.count), pf = pc >= p.count;
-          return <li key={j} className={`flex items-center gap-2 rounded-xl bg-soft p-2 ${pf ? 'opacity-60' : ''}`}>
+          const tapMode = cfg.tap === 'page';
+          return <li key={j} role={tapMode && !pf ? 'button' : undefined} tabIndex={tapMode && !pf ? 0 : undefined} aria-label={tapMode && !pf ? `اضغط للعدّ: ${p.text}` : undefined}
+            onClick={() => tapMode && bump(i, pos, j)} onKeyDown={(e: any) => tapMode && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), bump(i, pos, j))}
+            className={`flex items-center gap-2 rounded-xl bg-soft p-2 ${pf ? 'opacity-60' : ''} ${tapMode && !pf ? 'cursor-pointer select-none' : ''}`}>
             <span className="min-w-0 flex-1 text-sm leading-7">{p.text}</span>
             <span className="flex-none text-sm font-bold">{pf ? '✓ ' : ''}{pc} / {p.count}</span>
-            <Button variant="soft" aria-label={`عدّ: ${p.text}`} disabled={pf} onClick={() => bump(i, pos, j)}><Icon name="plus" /></Button></li>;
+            {!tapMode && <Button variant="soft" aria-label={`عدّ: ${p.text}`} disabled={pf} onClick={() => bump(i, pos, j)}>{pf ? 'اكتمل' : 'سبّح'}</Button>}</li>;
         })}</ul>}
         {i.reference && (shown ? <p className="whitespace-pre-wrap rounded-xl border border-line p-2 text-sm leading-7 text-muted">{i.reference}</p>
           : <Button variant="ghost" onClick={() => setMetaOpen(i.key)}>إظهار المصدر والفضل</Button>)}

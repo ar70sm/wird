@@ -8,14 +8,7 @@ export type Schedule =
   | { kind: 'yearly'; month: number; day: number; calendar: Cal }
   | { kind: 'once'; date: string }
   | { kind: 'none' };
-export interface TaskLink { id: string; kind: 'link' | 'file' | 'app'; label: string; value: string }
-/** قالب مهمة لمرة واحدة: بعض بياناته قد تُترك فارغة لتُملأ عند الاستدعاء، وتقبل معادلات التاريخ Date()+3 */
-export interface TaskTemplate {
-  id: string; label: string; name: string; description: string; categoryId?: string;
-  type: 'check' | 'count' | 'quantity' | 'checklist' | 'athkar'; target: number; min?: number; unit: string; items: string[];
-  /** تاريخ الاستحقاق: فارغ، أو YYYY-MM-DD، أو معادلة مثل Date()+3 */
-  date: string; links: Omit<TaskLink, 'id'>[];
-}
+export interface TaskLink { id: string; kind: 'link' | 'file' | 'app' | 'athkar'; label: string; value: string }
 export interface ChecklistItem { id: string; text: string }
 export interface Category { id: string; name: string; color?: string; /** رمز تعبيري أو صورة مصغرة (data URL) */ icon?: string; createdAt: string; updatedAt: string }
 /** مصدر مجموعة الأذكار: 'builtin' أو معرّف حزمة */
@@ -36,7 +29,10 @@ export interface Habit {
   /** سجل تغيّرات الجدول: تعديل الجدول لا يغيّر الأيام السابقة */
   schedules: { from: string; schedule: Schedule }[];
   pauses: { from: string; to?: string }[];
-  startDate: string; endDate?: string; khatmahId?: string; createdAt: string; updatedAt: string;
+  startDate: string; endDate?: string; khatmahId?: string;
+  /** مهمة «تم» مرتبطة بختمة: ask = تسأل عن موضع القراءة عند الإتمام */
+  kLink?: { id: string; ask: boolean };
+  createdAt: string; updatedAt: string;
 }
 /** سجل إنجاز يوم واحد، منفصل عن تعريف العادة ويحفظ الهدف والحد الأدنى وقت التسجيل */
 export interface Entry {

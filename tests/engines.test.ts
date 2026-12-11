@@ -9,14 +9,14 @@ import { DEFAULT_SETTINGS } from '../src/storage/repo';
 import { hijriParts, relativeLabel } from '../src/habits/dates';
 import { sunsetMs, maghribDayKey } from '../src/time/sun';
 import { parseCollection, parsePack, countPhrase, totalOf } from '../src/athkar/data';
-import { TEMPLATES as LIB, instantiate } from '../src/habits/library';
+import { BASE as LIB, buildTpl, instantiate, mergeDrafts, isTpl, fromLegacyTask } from '../src/habits/library';
 import { readFileSync } from 'node:fs';
 import { parseDataset } from '../src/quran/parse';
 import { rangeInfo, sajdaNote } from '../src/quran/sajda';
 import type { Dataset } from '../src/quran/types';
 import type { Habit } from '../src/habits/types';
 import { ATHKAR } from '../src/habits/library';
-import { prayerTimes, currentPrayer, moonPhase } from '../src/time/prayer';
+import { prayerTimes, currentPrayer } from '../src/time/prayer';
 import { evalDate, fillText } from '../src/habits/formula';
 import type { Khatmah } from '../src/khatmah/types';
 
@@ -131,7 +131,7 @@ test('الحد الأدنى والهدف وحالات الإنجاز', () => {
   assert.equal(statusOf(noMin, '2026-01-01', makeCtx([noMin], [e], () => null)).level, 'partial');
 });
 test('المهام الداخلية: المجموعة تُنجز بإنجاز أبنائها المستحقين فقط', () => {
-  const [g, ...kids] = LIB.find(t => t.key === 'prayer')!.build(['ontime', 'athkar']).children!.slice(0, 1).flatMap(c => instantiate(c, { today: '2026-01-01', uid: (() => { let i = 0; return () => `id${i++}`; })() }));
+  const [g, ...kids] = buildTpl(LIB.find(t => t.id === 'prayer')!, ['ontime', 'athkar']).children!.slice(0, 1).flatMap(c => instantiate(c, { today: '2026-01-01', uid: (() => { let i = 0; return () => `id${i++}`; })() }));
   assert.equal(g!.type, 'group'); assert.equal(kids.length, 2);
   let ctx = makeCtx([g!, ...kids], [], () => null); assert.equal(isShown(g!, '2026-01-01', ctx), true); assert.equal(statusOf(g!, '2026-01-01', ctx).done, false);
   const es = kids.map(k => applyAction(k, undefined, '2026-01-01', { kind: 'toggle' }));
@@ -139,7 +139,7 @@ test('المهام الداخلية: المجموعة تُنجز بإنجاز أ
   ctx = makeCtx([g!, ...kids], es, () => null); assert.equal(statusOf(g!, '2026-01-01', ctx).done, true);
 });
 test('قالب الصلاة: خمس صلوات بالمهام المختارة فقط', () => {
-  const all = instantiate(LIB.find(t => t.key === 'prayer')!.build(['ontime', 'takbir']), { today: '2026-01-01', uid: (() => { let i = 0; return () => `i${i++}`; })() });
+  const all = instantiate(buildTpl(LIB.find(t => t.id === 'prayer')!, ['ontime', 'takbir']), { today: '2026-01-01', uid: (() => { let i = 0; return () => `i${i++}`; })() });
   assert.equal(all.length, 1 + 5 + 10); assert.equal(all.filter(h => h.type === 'group').length, 6);
 });
 test('توزيع الورد الأخير القصير على الأوراد السابقة', () => {
@@ -236,7 +236,6 @@ test('مواقيت الصلاة: الترتيب والمعقولية في الق
   const u = prayerTimes('2026-12-07', { lat: 30.0444, lon: 31.2357 }, 'umm', false); assert.equal(u.isha! - u.maghrib!, 90 * 60e3);
   assert.ok(prayerTimes('2026-12-07', { lat: 30.0444, lon: 31.2357 }, 'egypt', true).asr! > t.asr!);
   const c = currentPrayer(t, t.dhuhr! + 3600e3); assert.equal(c.current, 'dhuhr'); assert.equal(c.next, 'asr');
-  assert.ok(moonPhase(1).illum < 0.02 && moonPhase(15).illum > 0.95 && moonPhase(3).waxing && !moonPhase(20).waxing);
 });
 test('معادلات التاريخ ووصف البعد', () => {
   assert.equal(evalDate('Date()+3', '2026-12-07'), '2026-12-10'); assert.equal(evalDate('Date() - 7', '2026-12-07'), '2026-11-30');
@@ -259,4 +258,22 @@ test('المهام لمرة واحدة: الحالات الأربع', () => {
   const done = applyAction(ts[3]!, undefined, '2026-12-02', { kind: 'toggle' });
   const ctx = makeCtx(ts, [done], () => null);
   assert.deepEqual(ts.map(t => isTask(t) && taskState(t, '2026-12-07', ctx)), ['overdue', 'due', 'upcoming', 'done']);
+});
+
+test('دمج خيارات القالب بالاسم: كل صلاة مرة واحدة وتُجمع مهامها', () => {
+  const names = ['الفجر', 'الظهر', 'العصر', 'المغرب', 'العشاء'];
+  const opt = (id: string, part: string) => ({ id, label: part, items: names.map(n => ({ name: n, type: 'group' as const, children: [{ name: part, type: 'check' as const }] })) });
+  const tpl = { id: 't', label: 'ت', kind: 'habit' as const, root: { name: 'الصلاة', type: 'group' as const }, options: [opt('a', 'على وقتها'), opt('b', 'في المسجد')] };
+  assert.equal(isTpl(tpl), true);
+  const d = buildTpl(tpl, ['a', 'b']);
+  assert.equal(d.children!.length, 5); assert.deepEqual(d.children![0]!.children!.map(c => c.name), ['على وقتها', 'في المسجد']);
+  assert.equal(buildTpl({ ...tpl, mergeSame: false }, ['a', 'b']).children!.length, 10);
+  // مهمة بسيطة مكررة تُضاف مرة واحدة، والبسيطة مع المركبة تصير مركبة
+  const m = mergeDrafts([{ name: 'جواز', type: 'check' }, { name: 'جواز', type: 'check' }, { name: 'س', type: 'check' }, { name: 'س', type: 'group', children: [{ name: 'x', type: 'check' }] }]);
+  assert.equal(m.length, 2); assert.equal(m[1]!.type, 'group');
+  assert.equal(isTpl({ ...tpl, root: { name: 1 } }), false);
+  const old = fromLegacyTask({ id: 'o', label: 'قديم', name: 'ن', description: '', type: 'check', target: 1, unit: '', items: [], date: 'Date()+3', links: [], options: [{ id: 'x', label: 'خيار', children: ['أ', 'ب'] }] });
+  assert.equal(old!.kind, 'task'); assert.equal(old!.options![0]!.items.length, 2);
+  const once = instantiate({ name: 'أم', type: 'group', children: [{ name: 'ابن', type: 'check' }] }, { today: '2026-01-01', uid: (() => { let i = 0; return () => `z${i++}`; })(), once: '2026-02-01' });
+  assert.deepEqual(once.map(h => h.schedules[0]!.schedule), [{ kind: 'once', date: '2026-02-01' }, { kind: 'once', date: '2026-02-01' }]);
 });

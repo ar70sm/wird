@@ -19,6 +19,16 @@ export function wirdStatus(k: Khatmah, i: number): WirdStatus {
   return i === currentIndex(k.wirds, k.position) ? 'reading' : 'new';
 }
 
+export const skippedTotal = (k: Khatmah) => (k.skips ?? []).reduce((n, s) => n + s.days, 0);
+/** عدد أيام التأخر: الأوراد التي كان ينبغي إنهاؤها قبل اليوم ولم تُنهَ. اليوم الأول للختمة هو ورد رقم 1 */
+export function lateDays(k: Khatmah, today: string): number {
+  const days = Math.round((Date.parse(today + 'T00:00:00Z') - Date.parse(k.startDate + 'T00:00:00Z')) / 864e5);
+  if (days <= 0) return 0;
+  const cur = currentIndex(k.wirds, k.position);
+  const done = cur < 0 ? k.wirds.length : cur;
+  return Math.max(0, Math.min(days - skippedTotal(k) - done, k.wirds.length - done));
+}
+
 export interface Move { khatmah: Khatmah; log: ReadingLog | null }
 /** ينقل موضع القراءة ويسجل العملية؛ الرجوع لا يمحو السجل ولا أبعد موضع */
 export function movePosition(k: Khatmah, next: number, how: 'complete' | 'stop', now: Date, date: string, total: number, id: string): Move {

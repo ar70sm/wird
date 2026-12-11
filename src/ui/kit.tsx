@@ -7,7 +7,7 @@ const PATHS = {
   next: 'M15 6l-6 6 6 6', prev: 'M9 6l6 6-6 6', trash: 'M4 7h16M9 7V4h6v3m-9 0l1 13h10l1-13', edit: 'M4 20h4L20 8l-4-4L4 16v4z',
   beads: 'M12 3a2 2 0 100 4 2 2 0 000-4zM6 9a2 2 0 100 4 2 2 0 000-4zM18 9a2 2 0 100 4 2 2 0 000-4zM8 16a2 2 0 100 4 2 2 0 000-4zM16 16a2 2 0 100 4 2 2 0 000-4z',
   grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', tag: 'M4 4h8l8 8-8 8-8-8zM8 8h.01', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6',
-  x: 'M6 6l12 12M18 6L6 18', download: 'M12 4v11m-4-4l4 4 4-4M5 20h14', reset: 'M4 12a8 8 0 108-8M4 4v5h5',
+  x: 'M6 6l12 12M18 6L6 18', download: 'M12 4v11m-4-4l4 4 4-4M5 20h14', upload: 'M12 15V4m-4 4l4-4 4 4M5 20h14', reset: 'M4 12a8 8 0 108-8M4 4v5h5',
 };
 export type IconName = keyof typeof PATHS;
 export const Icon = ({ name, className = 'size-5' }: { name: IconName; className?: string }) => (
@@ -30,9 +30,10 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
       className={`min-h-9 flex-1 rounded-lg px-3 text-sm font-medium ${value === v ? 'bg-brand text-on-brand' : 'text-ink'}`}>{t}</button>)}
   </div>;
 }
+/** علامة نهاية الآية المتعارفة ۝ (U+06DD) يرسمها الخط القرآني، ويوضع رقم الآية في وسطها */
 export const AyahNo = ({ n }: { n: number }) => {
   const t = n.toLocaleString('ar-EG', { useGrouping: false });
-  return <span className="ayah-no" data-len={t.length >= 3 ? 3 : t.length} role="text" aria-label={`الآية ${n}`}>{t}</span>;
+  return <span className="ayah-no" role="text" aria-label={`الآية ${n}`}><span className="ayah-ring" aria-hidden="true">{'\u06DD'}</span><span className="ayah-num" data-len={t.length >= 3 ? 3 : t.length} aria-hidden="true">{t}</span></span>;
 };
 export const Card = ({ children, className = '', color, style }: { children: ReactNode; className?: string; color?: string; style?: any }) =>
   <section className={`rounded-2xl border border-line bg-card p-4 ${className}`} style={color ? { borderInlineStartColor: color, borderInlineStartWidth: 5, ...style } : style}>{children}</section>;
@@ -45,8 +46,18 @@ export const Bar = ({ value, label, partial }: { value: number; label: string; p
 );
 /** لا تُقرَّب النسبة إلى 100 قبل الاكتمال */
 export const pct = (v: number) => `${v >= 1 ? 100 : Math.floor(v * 1000) / 10}٪`;
-export const Field = ({ label, children }: { label: string; children: ReactNode }) =>
-  <label className="block space-y-1"><span className="text-sm text-muted">{label}</span>{children}</label>;
+/** زر «!» يُظهر الشرح عند الضغط بدل كتابته أسفل الحقل */
+export function Tip({ children, label = 'شرح', end }: { children: ReactNode; label?: string; end?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <span className="relative inline-block align-middle">
+    <button type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}
+      className="grid size-5 place-items-center rounded-full border border-line bg-soft text-xs font-bold text-brand">!</button>
+    {open && <span role="note" className={`absolute ${end ? 'end-0' : 'start-0'} top-6 z-30 block w-64 max-w-[80vw] rounded-xl border border-line bg-card p-3 text-sm font-normal leading-7 text-ink shadow-lg`} onClick={() => setOpen(false)}>{children}</span>}
+  </span>;
+}
+export const Field = ({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) =>
+  <div className="relative"><label className="block space-y-1"><span className="block text-sm text-muted">{label}{hint ? <span className="inline-block w-7" /> : null}</span>{children}</label>
+    {hint && <span className="absolute end-0 top-0"><Tip end>{hint}</Tip></span>}</div>;
 export const Empty = ({ title, children }: { title: string; children?: ReactNode }) =>
   <Card className="space-y-3 py-10 text-center"><h2 className="text-lg font-bold">{title}</h2>{children}</Card>;
 export const ErrorList = ({ errors }: { errors: string[] }) => errors.length ? (
